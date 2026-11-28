@@ -2,6 +2,8 @@ namespace FolderManagementSystemAPI.DTOs;
 
 public class AssessmentListItemDto
 {
+    /// <summary>Mid / Final only: HOD review state of the exam paper (Draft, PendingReview, Approved, Rejected).</summary>
+    public string? ContentStatus { get; set; }
     public int AssessmentId { get; set; }
     public int OfferedCourseId { get; set; }
     public int AssessmentTypeId { get; set; }
@@ -24,7 +26,7 @@ public class AssessmentListItemDto
     public bool HasSamples { get; set; }
     /// <summary>True when questions are set up, marks entered, and samples & solution uploaded.</summary>
     public bool IsComplete { get; set; }
-    /// <summary>Current lifecycle status: Empty, Set up, Ready to enter marks, Add sample and solutions, Complete.</summary>
+    /// <summary>Current lifecycle status: Empty, Upload samples and solution, Set up, Ready to enter marks, Complete.</summary>
     public string Status { get; set; } = string.Empty;
     /// <summary>Distinct CLO codes mapped via any question on this assessment.</summary>
     public List<string> CloCodes { get; set; } = new();

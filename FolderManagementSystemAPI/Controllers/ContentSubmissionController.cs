@@ -69,6 +69,8 @@ public class ContentSubmissionController : ControllerBase
                 ContentSubmissionTypeCodes.Clos => "CLOs",
                 ContentSubmissionTypeCodes.CloPloMapping => "CLO-PLO mapping",
                 ContentSubmissionTypeCodes.CloTaskMapping => "CLO-Task mapping",
+                ContentSubmissionTypeCodes.MidExam => "Mid Exam Paper",
+                ContentSubmissionTypeCodes.FinalExam => "Final Exam Paper",
                 _ => dto.ContentTypeCode
             };
 

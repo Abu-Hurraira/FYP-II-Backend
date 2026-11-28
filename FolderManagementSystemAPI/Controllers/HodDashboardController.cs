@@ -118,6 +118,8 @@ public class HodDashboardController : ControllerBase
         {
             var progressRows = await _context.OfferedCourseTopicProgresses.AsNoTracking()
                 .Where(p => ids.Contains(p.OfferedCourseId))
+                // Week headings are never ticked themselves; count only leaf topics.
+                .Where(p => !_context.CourseTopics.Any(child => child.ParentTopicId == p.TopicId))
                 .GroupBy(p => p.OfferedCourseId)
                 .Select(g => new
                 {
@@ -353,7 +355,8 @@ public class HodDashboardController : ControllerBase
                     ProgramId = oc.ProgramId,
                     ProgramName = oc.ProgramName,
                     SubmittedAt = submittedAt,
-                    OverallProgressPercent = 0,
+                    // Submission is only allowed once every required folder is complete.
+                    OverallProgressPercent = 100,
                     FolderStatus = folderStatus,
                     ReviewStatus = folderStatus == "Approved" ? "Approved" : "Pending"
                 };

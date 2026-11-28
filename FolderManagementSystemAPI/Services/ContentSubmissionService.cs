@@ -34,6 +34,8 @@ public class ContentSubmissionService
             (ContentSubmissionTypeCodes.CloPloMapping, "CLO and PLO Mapping", 3),
             (ContentSubmissionTypeCodes.CloTaskMapping, "CLO and Task Mapping", 4),
             (ContentSubmissionTypeCodes.CourseFolder, "Course Master Folder", 5),
+            (ContentSubmissionTypeCodes.MidExam, "Mid Exam Paper", 6),
+            (ContentSubmissionTypeCodes.FinalExam, "Final Exam Paper", 7),
         };
 
         foreach (var item in seed)
@@ -122,7 +124,7 @@ public class ContentSubmissionService
         }
 
         var sessionId = resolved.SessionId;
-        await ValidateSubmitPermissionAsync(dto.TeacherUserId, programCourseId, dto.ContentTypeCode);
+        await ValidateSubmitPermissionAsync(dto.TeacherUserId, programCourseId, dto.ContentTypeCode, dto.OfferedCourseId);
 
         var contentType = await _context.ContentSubmissionTypes
             .FirstOrDefaultAsync(x => x.ContentTypeCode == dto.ContentTypeCode)
@@ -139,14 +141,24 @@ public class ContentSubmissionService
             throw new InvalidOperationException("This content is already awaiting HOD review.");
         }
 
-        var itemCount = await CountSubmittableItemsAsync(
-            programCourseId,
-            sessionId,
-            dto.ContentTypeCode);
+        var itemCount = ContentSubmissionTypeCodes.IsExam(dto.ContentTypeCode)
+            ? await CountExamQuestionsAsync(dto.OfferedCourseId!.Value, dto.ContentTypeCode)
+            : await CountSubmittableItemsAsync(
+                programCourseId,
+                sessionId,
+                dto.ContentTypeCode);
 
         if (itemCount == 0)
         {
-            throw new InvalidOperationException("There is no new or revised content to submit.");
+            throw new InvalidOperationException(ContentSubmissionTypeCodes.IsExam(dto.ContentTypeCode)
+                ? "Save questions on the paper before uploading it for HOD approval."
+                : "There is no new or revised content to submit.");
+        }
+
+        if (ContentSubmissionTypeCodes.IsExam(dto.ContentTypeCode) &&
+            await GetExamReviewStatusAsync(programCourseId, sessionId, dto.ContentTypeCode) == ContentStatuses.Approved)
+        {
+            throw new InvalidOperationException("This exam paper is already approved by the HOD.");
         }
 
         if (dto.ContentTypeCode is ContentSubmissionTypeCodes.CloPloMapping
@@ -355,6 +367,11 @@ public class ContentSubmissionService
                     submission.SessionId);
                 break;
 
+            case ContentSubmissionTypeCodes.MidExam:
+            case ContentSubmissionTypeCodes.FinalExam:
+                detail.Exams = await LoadExamPapersForReviewAsync(submission);
+                break;
+
             default:
                 throw new InvalidOperationException("Unsupported content type for review.");
         }
@@ -389,6 +406,8 @@ public class ContentSubmissionService
             ContentSubmissionTypeCodes.WeeklyContent => flags.CanUploadWeeklyContent,
             ContentSubmissionTypeCodes.CloPloMapping => flags.CanManageCloPloMapping,
             ContentSubmissionTypeCodes.CloTaskMapping => flags.CanManageCloTaskMapping,
+            ContentSubmissionTypeCodes.MidExam => flags.CanUploadMidExamQuestions,
+            ContentSubmissionTypeCodes.FinalExam => flags.CanUploadFinalExamQuestions,
             _ => false
         };
     }
@@ -452,9 +471,17 @@ public class ContentSubmissionService
             submission.SubmissionId,
             entityStatus);
 
+        var sharedSections = 0;
+        if (approved && ContentSubmissionTypeCodes.IsExam(submission.ContentType.ContentTypeCode))
+        {
+            sharedSections = await ShareApprovedExamPaperAsync(submission);
+        }
+
         return new ReviewContentResultDto
         {
-            Message = approved
+            Message = approved && ContentSubmissionTypeCodes.IsExam(submission.ContentType.ContentTypeCode)
+                ? $"Exam paper approved and shared with {sharedSections} other section(s) of this course."
+                : approved
                 ? "Content approved. Other teachers can now view it."
                 : "Content rejected. The submitting teacher can revise and resubmit.",
             SubmissionId = submission.SubmissionId,
@@ -482,8 +509,40 @@ public class ContentSubmissionService
     private async Task ValidateSubmitPermissionAsync(
         int teacherUserId,
         int programCourseId,
-        string contentTypeCode)
+        string contentTypeCode,
+        int? offeredCourseId = null)
     {
+        if (ContentSubmissionTypeCodes.IsExam(contentTypeCode))
+        {
+            // Exam papers belong to one section: only the teacher allocated Mid / Final there may submit.
+            if (offeredCourseId is not > 0)
+            {
+                throw new InvalidOperationException("Open the paper from your course section to upload it for HOD approval.");
+            }
+
+            var belongs = await (
+                from oc in _context.OfferedCourses
+                join section in _context.Sections on oc.SectionId equals section.SectionId
+                join session in _context.AcademicSessions on section.SessionId equals session.SessionId
+                join pc in _context.AcademicProgramCourses on new { session.ProgramId, oc.CourseId } equals new { pc.ProgramId, pc.CourseId }
+                where oc.OfferedCourseId == offeredCourseId.Value && pc.ProgramCourseId == programCourseId
+                select oc.OfferedCourseId).AnyAsync();
+            if (!belongs)
+            {
+                throw new InvalidOperationException("This section does not belong to the selected course.");
+            }
+
+            var examPermission = contentTypeCode == ContentSubmissionTypeCodes.MidExam
+                ? TeacherPermissionTypes.UploadMidExamQuestions
+                : TeacherPermissionTypes.UploadFinalExamQuestions;
+            if (!await _permissionService.HasPermissionForOfferedCourseAsync(teacherUserId, offeredCourseId.Value, examPermission))
+            {
+                throw new InvalidOperationException("You are not allocated to prepare this exam paper.");
+            }
+
+            return;
+        }
+
         var permissionType = contentTypeCode switch
         {
             ContentSubmissionTypeCodes.Clos => TeacherPermissionTypes.ManageClos,
@@ -642,6 +701,8 @@ public class ContentSubmissionService
                 (x.ContentStatus == ContentStatuses.Draft ||
                  x.ContentStatus == ContentStatuses.Rejected ||
                  x.ContentStatus == null)),
+            ContentSubmissionTypeCodes.MidExam or ContentSubmissionTypeCodes.FinalExam =>
+                await CountExamQuestionsForProgramCourseAsync(programCourseId, sessionId, contentTypeCode),
             _ => 0
         };
     }
@@ -662,6 +723,8 @@ public class ContentSubmissionService
                 x.ProgramCourseId == programCourseId && x.SessionId == sessionId),
             ContentSubmissionTypeCodes.CloTaskMapping => await _context.CourseAssessmentTypeClomappings.CountAsync(x =>
                 x.ProgramCourseId == programCourseId && x.SessionId == sessionId),
+            ContentSubmissionTypeCodes.MidExam or ContentSubmissionTypeCodes.FinalExam =>
+                await CountExamQuestionsForProgramCourseAsync(programCourseId, sessionId, contentTypeCode),
             _ => 0
         };
     }
@@ -718,6 +781,8 @@ public class ContentSubmissionService
                 x.ProgramCourseId == programCourseId &&
                 x.SessionId == sessionId &&
                 x.SubmissionId == submissionId),
+            ContentSubmissionTypeCodes.MidExam or ContentSubmissionTypeCodes.FinalExam =>
+                await CountExamQuestionsForProgramCourseAsync(programCourseId, sessionId, contentTypeCode),
             _ => 0
         };
     }
@@ -1730,5 +1795,263 @@ public class ContentSubmissionService
                 };
             }).ToList()
         };
+    }
+
+    // ======================= Exam papers (Mid / Final) =======================
+
+    /// <summary>HOD review state of the Mid / Final paper for a program course + session.</summary>
+    public async Task<string> GetExamReviewStatusAsync(int programCourseId, int sessionId, string examContentTypeCode)
+    {
+        var latest = await (
+            from submission in _context.ProgramCourseContentSubmissions
+            join type in _context.ContentSubmissionTypes on submission.ContentTypeId equals type.ContentTypeId
+            where submission.ProgramCourseId == programCourseId
+                  && submission.SessionId == sessionId
+                  && type.ContentTypeCode == examContentTypeCode
+            orderby submission.SubmittedAt descending
+            select submission.SubmissionStatus).FirstOrDefaultAsync();
+
+        return latest switch
+        {
+            SubmissionStatuses.Submitted => ContentStatuses.PendingReview,
+            SubmissionStatuses.Approved => ContentStatuses.Approved,
+            SubmissionStatuses.Rejected => ContentStatuses.Rejected,
+            _ => ContentStatuses.Draft
+        };
+    }
+
+    private async Task<int> CountExamQuestionsAsync(int offeredCourseId, string examContentTypeCode)
+    {
+        var typeName = ContentSubmissionTypeCodes.ExamAssessmentTypeName(examContentTypeCode);
+        return await _context.AssessmentQuestions.CountAsync(q =>
+            q.ParentQuestionId == null &&
+            q.Assessment.OfferedCourseId == offeredCourseId &&
+            q.Assessment.AssessmentType.AssessmentTypeName == typeName);
+    }
+
+    private async Task<int> CountExamQuestionsForProgramCourseAsync(int programCourseId, int sessionId, string examContentTypeCode)
+    {
+        var ids = await GetCourseOfferingIdsAsync(programCourseId, sessionId);
+        var typeName = ContentSubmissionTypeCodes.ExamAssessmentTypeName(examContentTypeCode);
+        return await _context.AssessmentQuestions.CountAsync(q =>
+            q.ParentQuestionId == null &&
+            ids.Contains(q.Assessment.OfferedCourseId) &&
+            q.Assessment.AssessmentType.AssessmentTypeName == typeName);
+    }
+
+    /// <summary>All sections (offered courses) of this program course in the session.</summary>
+    private async Task<List<int>> GetCourseOfferingIdsAsync(int programCourseId, int sessionId)
+    {
+        return await (
+            from pc in _context.AcademicProgramCourses
+            join oc in _context.OfferedCourses on pc.CourseId equals oc.CourseId
+            join section in _context.Sections on oc.SectionId equals section.SectionId
+            join session in _context.AcademicSessions on section.SessionId equals session.SessionId
+            where pc.ProgramCourseId == programCourseId
+                  && section.SessionId == sessionId
+                  && session.ProgramId == pc.ProgramId
+            select oc.OfferedCourseId).ToListAsync();
+    }
+
+    /// <summary>The section whose paper was submitted: the submitter's section with the most questions.</summary>
+    private async Task<int?> ResolveExamSourceOfferingAsync(ProgramCourseContentSubmission submission, string typeName)
+    {
+        var ids = await GetCourseOfferingIdsAsync(submission.ProgramCourseId, submission.SessionId);
+        return await _context.OfferedCourses
+            .Where(oc => ids.Contains(oc.OfferedCourseId) && oc.TeacherUserId == submission.SubmittedByUserId)
+            .Select(oc => new
+            {
+                oc.OfferedCourseId,
+                Questions = _context.AssessmentQuestions.Count(q =>
+                    q.Assessment.OfferedCourseId == oc.OfferedCourseId &&
+                    q.Assessment.AssessmentType.AssessmentTypeName == typeName)
+            })
+            .OrderByDescending(x => x.Questions)
+            .ThenBy(x => x.OfferedCourseId)
+            .Select(x => (int?)x.OfferedCourseId)
+            .FirstOrDefaultAsync();
+    }
+
+    private async Task<List<ExamPaperReviewDto>> LoadExamPapersForReviewAsync(ProgramCourseContentSubmission submission)
+    {
+        var typeName = ContentSubmissionTypeCodes.ExamAssessmentTypeName(submission.ContentType.ContentTypeCode)!;
+        var sourceId = await ResolveExamSourceOfferingAsync(submission, typeName);
+        if (sourceId == null)
+        {
+            return new List<ExamPaperReviewDto>();
+        }
+
+        var papers = await _context.Assessments
+            .AsNoTracking()
+            .Include(a => a.AssessmentQuestions)
+                .ThenInclude(q => q.AssessmentQuestionClomappings)
+                    .ThenInclude(m => m.Clo)
+            .Where(a => a.OfferedCourseId == sourceId.Value && a.AssessmentType.AssessmentTypeName == typeName)
+            .OrderBy(a => a.AssessmentNo ?? int.MaxValue)
+            .ToListAsync();
+
+        return papers
+            .Where(a => a.AssessmentQuestions.Count > 0)
+            .Select(a => new ExamPaperReviewDto
+            {
+                AssessmentId = a.AssessmentId,
+                Title = a.Title,
+                TotalMarks = a.TotalMarks,
+                Questions = a.AssessmentQuestions
+                    .OrderBy(q => q.DisplayOrder ?? int.MaxValue)
+                    .ThenBy(q => q.QuestionId)
+                    .Select(q => new ExamPaperQuestionReviewDto
+                    {
+                        QuestionNo = q.QuestionNo,
+                        QuestionText = q.QuestionText,
+                        Marks = q.Marks,
+                        CloCodes = q.AssessmentQuestionClomappings
+                            .Select(m => m.Clo?.Clocode)
+                            .Where(c => !string.IsNullOrWhiteSpace(c))
+                            .Distinct()
+                            .Cast<string>()
+                            .ToList()
+                    })
+                    .ToList()
+            })
+            .ToList();
+    }
+
+    /// <summary>
+    /// After HOD approval: lock the submitted paper (setup complete) and copy it into the same
+    /// Mid / Final assessment of every other section of this course in the session, so those
+    /// teachers can upload their own solutions and enter marks. Sections that already have
+    /// marks on that paper are left untouched.
+    /// </summary>
+    private async Task<int> ShareApprovedExamPaperAsync(ProgramCourseContentSubmission submission)
+    {
+        var typeName = ContentSubmissionTypeCodes.ExamAssessmentTypeName(submission.ContentType.ContentTypeCode)!;
+        var sourceId = await ResolveExamSourceOfferingAsync(submission, typeName);
+        if (sourceId == null)
+        {
+            return 0;
+        }
+
+        var type = await _context.AssessmentTypes.FirstAsync(t => t.AssessmentTypeName == typeName);
+        var now = DateTime.UtcNow;
+
+        var sourcePapers = await _context.Assessments
+            .Include(a => a.AssessmentQuestions)
+                .ThenInclude(q => q.AssessmentQuestionClomappings)
+            .Where(a => a.OfferedCourseId == sourceId.Value && a.AssessmentTypeId == type.AssessmentTypeId)
+            .OrderBy(a => a.AssessmentNo ?? int.MaxValue)
+            .ToListAsync();
+        sourcePapers = sourcePapers.Where(a => a.AssessmentQuestions.Count > 0).ToList();
+
+        foreach (var paper in sourcePapers.Where(p => !p.IsSetupComplete))
+        {
+            paper.IsSetupComplete = true;
+            paper.SetupCompletedAt = now;
+        }
+        await _context.SaveChangesAsync();
+
+        var targetIds = (await GetCourseOfferingIdsAsync(submission.ProgramCourseId, submission.SessionId))
+            .Where(id => id != sourceId.Value)
+            .ToList();
+
+        var shared = 0;
+        foreach (var targetId in targetIds)
+        {
+            var copiedAny = false;
+            foreach (var source in sourcePapers)
+            {
+                var target = await _context.Assessments
+                    .Include(a => a.AssessmentQuestions)
+                        .ThenInclude(q => q.AssessmentQuestionClomappings)
+                    .FirstOrDefaultAsync(a =>
+                        a.OfferedCourseId == targetId &&
+                        a.AssessmentTypeId == type.AssessmentTypeId &&
+                        a.AssessmentNo == source.AssessmentNo);
+
+                if (target != null)
+                {
+                    var questionIds = target.AssessmentQuestions.Select(q => q.QuestionId).ToList();
+                    var hasMarks =
+                        await _context.StudentAssessmentMarks.AnyAsync(m => m.AssessmentId == target.AssessmentId) ||
+                        await _context.StudentQuestionMarks.AnyAsync(m => questionIds.Contains(m.QuestionId));
+                    if (hasMarks)
+                    {
+                        continue; // never overwrite a paper that already has marks
+                    }
+
+                    _context.AssessmentQuestionClomappings.RemoveRange(
+                        target.AssessmentQuestions.SelectMany(q => q.AssessmentQuestionClomappings));
+                    // children first, then parents
+                    _context.AssessmentQuestions.RemoveRange(target.AssessmentQuestions.Where(q => q.ParentQuestionId != null));
+                    await _context.SaveChangesAsync();
+                    _context.AssessmentQuestions.RemoveRange(target.AssessmentQuestions.Where(q => q.ParentQuestionId == null));
+                    await _context.SaveChangesAsync();
+                }
+                else
+                {
+                    target = new Assessment
+                    {
+                        OfferedCourseId = targetId,
+                        AssessmentTypeId = type.AssessmentTypeId,
+                        AssessmentNo = source.AssessmentNo,
+                        CreatedByUserId = submission.SubmittedByUserId,
+                        CreatedAt = now
+                    };
+                    _context.Assessments.Add(target);
+                }
+
+                target.Title = source.Title;
+                target.TotalMarks = source.TotalMarks;
+                target.DueDate = source.DueDate;
+                target.IsSetupComplete = true;
+                target.SetupCompletedAt = now;
+                await _context.SaveChangesAsync();
+
+                var idMap = new Dictionary<int, int>();
+                foreach (var level in new[] { true, false }) // parents, then sub-parts
+                {
+                    foreach (var q in source.AssessmentQuestions
+                                 .Where(x => (x.ParentQuestionId == null) == level)
+                                 .OrderBy(x => x.DisplayOrder ?? int.MaxValue)
+                                 .ThenBy(x => x.QuestionId))
+                    {
+                        var copy = new AssessmentQuestion
+                        {
+                            AssessmentId = target.AssessmentId,
+                            ParentQuestionId = q.ParentQuestionId.HasValue && idMap.TryGetValue(q.ParentQuestionId.Value, out var parent)
+                                ? parent
+                                : null,
+                            DisplayOrder = q.DisplayOrder,
+                            QuestionNo = q.QuestionNo,
+                            QuestionText = q.QuestionText,
+                            Marks = q.Marks
+                        };
+                        _context.AssessmentQuestions.Add(copy);
+                        await _context.SaveChangesAsync();
+                        idMap[q.QuestionId] = copy.QuestionId;
+
+                        foreach (var m in q.AssessmentQuestionClomappings)
+                        {
+                            _context.AssessmentQuestionClomappings.Add(new AssessmentQuestionClomapping
+                            {
+                                QuestionId = copy.QuestionId,
+                                Cloid = m.Cloid,
+                                Percentage = m.Percentage
+                            });
+                        }
+                    }
+                }
+
+                await _context.SaveChangesAsync();
+                copiedAny = true;
+            }
+
+            if (copiedAny)
+            {
+                shared++;
+            }
+        }
+
+        return shared;
     }
 }

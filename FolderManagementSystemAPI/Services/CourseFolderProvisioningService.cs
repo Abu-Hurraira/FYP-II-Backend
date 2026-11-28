@@ -217,6 +217,8 @@ public class CourseFolderProvisioningService
         var oc = await _context.OfferedCourses
             .Include(x => x.Course)
             .Include(x => x.Section)
+                .ThenInclude(s => s.Session)
+                    .ThenInclude(s => s.Program)
             .Include(x => x.TeacherUser)
             .FirstAsync(x => x.OfferedCourseId == offeredCourseId);
 
@@ -229,11 +231,41 @@ public class CourseFolderProvisioningService
             $"{SanitizeCompactName(oc.TeacherUser.FullName)}" +
             $"{SanitizeCompactName(oc.Course.CourseTitle)}" +
             $"{SanitizeCompactName(oc.Section.SectionName)}";
-        var relativeRootPath = $"src/Folders/{ownerFolderName}/MasterFolder";
-        Directory.CreateDirectory(GetAbsolutePath(relativeRootPath));
 
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
+
+        // Program isolation: the same teacher/course/section name can exist in another program
+        // (e.g. BSCS-4A under CS and under Cyber Security). Existing folders keep their path;
+        // only a clashing new folder gets the program code (and, if still taken, its id) appended.
+        var programSuffix = SanitizeCompactName(oc.Section.Session.Program?.ProgramCode ?? string.Empty);
+        if (string.IsNullOrEmpty(programSuffix))
+        {
+            programSuffix = $"P{oc.Section.Session.ProgramId}";
+        }
+
+        var candidates = new[]
+        {
+            ownerFolderName,
+            ownerFolderName + programSuffix,
+            ownerFolderName + programSuffix + offeredCourseId
+        };
+        foreach (var candidate in candidates)
+        {
+            ownerFolderName = candidate;
+            var taken = new SqlCommand(
+                "SELECT COUNT(*) FROM CourseFolders WHERE RootFolderPath = @Path OR RootFolderName = @Name;",
+                connection);
+            taken.Parameters.AddWithValue("@Path", $"src/Folders/{candidate}/MasterFolder");
+            taken.Parameters.AddWithValue("@Name", candidate);
+            if (Convert.ToInt32(await taken.ExecuteScalarAsync()) == 0)
+            {
+                break;
+            }
+        }
+
+        var relativeRootPath = $"src/Folders/{ownerFolderName}/MasterFolder";
+        Directory.CreateDirectory(GetAbsolutePath(relativeRootPath));
 
         var command = new SqlCommand(@"
             INSERT INTO CourseFolders

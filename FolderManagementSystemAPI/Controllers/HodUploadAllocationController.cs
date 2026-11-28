@@ -12,13 +12,16 @@ public class HodUploadAllocationController : ControllerBase
 {
     private readonly FolderManagementDbContext _context;
     private readonly TeacherPermissionService _permissionService;
+    private readonly ContentSubmissionService _contentSubmissionService;
 
     public HodUploadAllocationController(
         FolderManagementDbContext context,
-        TeacherPermissionService permissionService)
+        TeacherPermissionService permissionService,
+        ContentSubmissionService contentSubmissionService)
     {
         _context = context;
         _permissionService = permissionService;
+        _contentSubmissionService = contentSubmissionService;
     }
 
     [HttpGet]
@@ -46,52 +49,42 @@ public class HodUploadAllocationController : ControllerBase
         }
 
         var items = NormalizeItems(dto);
-        var resolved = new List<(HodUploadAllocationItemDto Item, OfferedCourseAllocationContext Context)>();
-        foreach (var item in items)
-        {
-            var context = await ResolveOfferedCourseAsync(item.OfferedCourseId);
-            if (context == null)
-            {
-                continue;
-            }
 
-            resolved.Add((item, context));
-        }
+        // Resolve every offered course in one query (was 2 queries per course).
+        var itemIds = items.Select(x => x.OfferedCourseId).Distinct().ToList();
+        var contexts = await (
+            from oc in _context.OfferedCourses.AsNoTracking()
+            join section in _context.Sections.AsNoTracking() on oc.SectionId equals section.SectionId
+            join session in _context.AcademicSessions.AsNoTracking() on section.SessionId equals session.SessionId
+            where itemIds.Contains(oc.OfferedCourseId)
+            select new { oc.OfferedCourseId, oc.CourseId, oc.TeacherUserId, session.ProgramId }
+        ).ToDictionaryAsync(x => x.OfferedCourseId);
+
+        var resolved = items
+            .Where(item => contexts.ContainsKey(item.OfferedCourseId))
+            .Select(item => (Item: item, Context: contexts[item.OfferedCourseId]))
+            .ToList();
 
         await PersistSectionAllocationsAsync(resolved.Select(x => x.Item).ToList(), dto.HodUserId);
 
-        foreach (var group in resolved.GroupBy(x => (
-                     x.Context.ProgramId,
-                     x.Context.CourseId,
-                     x.Context.TeacherUserId)))
-        {
-            var clos = group.Any(x => x.Item.Clos || x.Item.FolderTemplate);
-            var cloPlo = group.Any(x => x.Item.CloPloMapping);
-            var cloTask = group.Any(x => x.Item.CloTaskMapping);
-            var mid = group.Any(x => x.Item.Mid);
-            var final = group.Any(x => x.Item.Final);
-            var weekly = group.Any(x => x.Item.FolderTemplate || x.Item.Clos);
-            var key = group.Key;
+        var permissionGroups = resolved
+            .GroupBy(x => (x.Context.ProgramId, x.Context.CourseId, x.Context.TeacherUserId))
+            .Select(group => (
+                group.Key.ProgramId,
+                group.Key.CourseId,
+                group.Key.TeacherUserId,
+                (IReadOnlyDictionary<string, bool>)new Dictionary<string, bool>
+                {
+                    [TeacherPermissionTypes.ManageClos] = group.Any(x => x.Item.Clos || x.Item.FolderTemplate),
+                    [TeacherPermissionTypes.ManageCloPloMapping] = group.Any(x => x.Item.CloPloMapping),
+                    [TeacherPermissionTypes.ManageCloTaskMapping] = group.Any(x => x.Item.CloTaskMapping),
+                    [TeacherPermissionTypes.UploadMidExamQuestions] = group.Any(x => x.Item.Mid),
+                    [TeacherPermissionTypes.UploadFinalExamQuestions] = group.Any(x => x.Item.Final),
+                    [TeacherPermissionTypes.UploadWeeklyContent] = group.Any(x => x.Item.FolderTemplate || x.Item.Clos)
+                }))
+            .ToList();
 
-            await _permissionService.SetPermissionAsync(
-                key.ProgramId, key.CourseId, key.TeacherUserId,
-                TeacherPermissionTypes.ManageClos, clos, dto.HodUserId, exclusive: false);
-            await _permissionService.SetPermissionAsync(
-                key.ProgramId, key.CourseId, key.TeacherUserId,
-                TeacherPermissionTypes.ManageCloPloMapping, cloPlo, dto.HodUserId, exclusive: false);
-            await _permissionService.SetPermissionAsync(
-                key.ProgramId, key.CourseId, key.TeacherUserId,
-                TeacherPermissionTypes.ManageCloTaskMapping, cloTask, dto.HodUserId, exclusive: false);
-            await _permissionService.SetPermissionAsync(
-                key.ProgramId, key.CourseId, key.TeacherUserId,
-                TeacherPermissionTypes.UploadMidExamQuestions, mid, dto.HodUserId, exclusive: false);
-            await _permissionService.SetPermissionAsync(
-                key.ProgramId, key.CourseId, key.TeacherUserId,
-                TeacherPermissionTypes.UploadFinalExamQuestions, final, dto.HodUserId, exclusive: false);
-            await _permissionService.SetPermissionAsync(
-                key.ProgramId, key.CourseId, key.TeacherUserId,
-                TeacherPermissionTypes.UploadWeeklyContent, weekly, dto.HodUserId, exclusive: false);
-        }
+        await _permissionService.SetPermissionsBatchAsync(permissionGroups, dto.HodUserId);
 
         var config = await BuildConfigAsync();
         return Ok(config);
@@ -122,6 +115,130 @@ public class HodUploadAllocationController : ControllerBase
             configured = false,
             allocations = new Dictionary<string, object>(),
             updatedAt = DateTime.UtcNow
+        });
+    }
+
+    /// <summary>
+    /// Tasks the HOD allocated to this teacher (per course, optionally for one program).
+    /// Uses the same rules as the teacher's actual permissions.
+    /// </summary>
+    [HttpGet("teacher/{teacherUserId:int}")]
+    public async Task<IActionResult> GetTeacherTasks(int teacherUserId, [FromQuery] int? programId = null)
+    {
+        var offerings = await (
+            from oc in _context.OfferedCourses.AsNoTracking()
+            join course in _context.Courses.AsNoTracking() on oc.CourseId equals course.CourseId
+            join section in _context.Sections.AsNoTracking() on oc.SectionId equals section.SectionId
+            join session in _context.AcademicSessions.AsNoTracking() on section.SessionId equals session.SessionId
+            where oc.TeacherUserId == teacherUserId
+                  && (!programId.HasValue || programId.Value <= 0 || session.ProgramId == programId.Value)
+            select new
+            {
+                oc.OfferedCourseId,
+                oc.CourseId,
+                course.CourseTitle,
+                course.CourseCode,
+                section.SectionName,
+                section.SessionId,
+                session.ProgramId
+            }).ToListAsync();
+
+        // Completion = HOD approval of the allocated work, per program course + session.
+        var completion = new Dictionary<int, (bool Clos, bool Mid, bool Final, bool FolderContents)>();
+        foreach (var scope in offerings.Select(o => (o.CourseId, o.ProgramId, o.SessionId)).Distinct())
+        {
+            var programCourseId = await _permissionService.EnsureProgramCourseAsync(scope.ProgramId, scope.CourseId);
+            var closDone =
+                await _contentSubmissionService.HasApprovedClosAsync(programCourseId, scope.SessionId) &&
+                await _contentSubmissionService.HasApprovedMappingAsync(programCourseId, scope.SessionId, ContentSubmissionTypeCodes.CloPloMapping) &&
+                await _contentSubmissionService.HasApprovedMappingAsync(programCourseId, scope.SessionId, ContentSubmissionTypeCodes.CloTaskMapping);
+            var midDone = await _contentSubmissionService.GetExamReviewStatusAsync(
+                programCourseId, scope.SessionId, ContentSubmissionTypeCodes.MidExam) == ContentStatuses.Approved;
+            var finalDone = await _contentSubmissionService.GetExamReviewStatusAsync(
+                programCourseId, scope.SessionId, ContentSubmissionTypeCodes.FinalExam) == ContentStatuses.Approved;
+            var folderDone = await _contentSubmissionService.HasCurrentApprovedSubmissionAsync(
+                programCourseId, scope.SessionId, ContentSubmissionTypeCodes.WeeklyContent);
+
+            // A course taught in several sessions is done only when every session is done.
+            var previous = completion.TryGetValue(scope.CourseId, out var prev) ? prev : (true, true, true, true);
+            completion[scope.CourseId] = (previous.Item1 && closDone, previous.Item2 && midDone,
+                previous.Item3 && finalDone, previous.Item4 && folderDone);
+        }
+
+        var hasAnyAllocations = await _context.HodUploadAllocations.AsNoTracking().AnyAsync();
+        var offeredIds = offerings.Select(o => o.OfferedCourseId).ToList();
+        var savedById = hasAnyAllocations
+            ? await _context.HodUploadAllocations
+                .AsNoTracking()
+                .Where(x => offeredIds.Contains(x.OfferedCourseId))
+                .ToDictionaryAsync(x => x.OfferedCourseId)
+            : new Dictionary<int, HodUploadAllocation>();
+
+        var rows = new List<(int CourseId, string CourseTitle, string CourseCode, string SectionName, HodUploadAllocationFlagsDto Flags)>();
+        foreach (var o in offerings)
+        {
+            HodUploadAllocationFlagsDto flags;
+            if (hasAnyAllocations)
+            {
+                // Exactly what the HOD ticked on the Allocation page.
+                flags = savedById.TryGetValue(o.OfferedCourseId, out var saved)
+                    ? MapSaved(saved)
+                    : new HodUploadAllocationFlagsDto();
+            }
+            else
+            {
+                // Nothing saved yet: the system's default (Section A) permissions apply.
+                var teacherFlags = await _permissionService.GetTeacherFlagsForOfferedCourseAsync(teacherUserId, o.OfferedCourseId);
+                flags = new HodUploadAllocationFlagsDto
+                {
+                    Clos = teacherFlags.CanManageClos,
+                    CloPloMapping = teacherFlags.CanManageCloPloMapping,
+                    CloTaskMapping = teacherFlags.CanManageCloTaskMapping,
+                    Mid = teacherFlags.CanUploadMidExamQuestions,
+                    Final = teacherFlags.CanUploadFinalExamQuestions,
+                    FolderTemplate = teacherFlags.CanUploadWeeklyContent
+                };
+            }
+
+            rows.Add((o.CourseId, o.CourseTitle, o.CourseCode, o.SectionName, flags));
+        }
+
+        static bool Any(HodUploadAllocationFlagsDto f) =>
+            f.Clos || f.CloPloMapping || f.CloTaskMapping || f.Mid || f.Final || f.FolderTemplate;
+
+        var courses = rows
+            .GroupBy(r => r.CourseId)
+            .Select(g =>
+            {
+                var allocated = g.Where(r => Any(r.Flags)).ToList();
+                var done = completion.TryGetValue(g.Key, out var c) ? c : (false, false, false, false);
+                return new
+                {
+                    courseId = g.Key,
+                    courseTitle = g.First().CourseTitle,
+                    courseCode = g.First().CourseCode,
+                    sections = g.Select(r => r.SectionName).Distinct().OrderBy(s => s).ToList(),
+                    allocatedSections = allocated.Select(r => r.SectionName).Distinct().OrderBy(s => s).ToList(),
+                    clos = g.Any(r => r.Flags.Clos || r.Flags.CloPloMapping || r.Flags.CloTaskMapping),
+                    mid = g.Any(r => r.Flags.Mid),
+                    final = g.Any(r => r.Flags.Final),
+                    folderContents = g.Any(r => r.Flags.FolderTemplate),
+                    closDone = done.Item1,
+                    midDone = done.Item2,
+                    finalDone = done.Item3,
+                    folderContentsDone = done.Item4
+                };
+            })
+            .Where(c => c.clos || c.mid || c.final || c.folderContents)
+            .OrderBy(c => c.courseTitle)
+            .ToList();
+
+        return Ok(new
+        {
+            teacherUserId,
+            programId,
+            hasTasks = courses.Count > 0,
+            courses
         });
     }
 

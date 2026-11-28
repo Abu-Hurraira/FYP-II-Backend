@@ -831,6 +831,96 @@ public class TeacherPermissionService
         }
     }
 
+    /// <summary>
+    /// Batch form of <see cref="SetPermissionAsync"/> with exclusive: false, used by HOD allocation save.
+    /// Same result per (program, course, teacher, permission), but one load and one save
+    /// instead of several queries and a save for every single permission.
+    /// </summary>
+    public async Task SetPermissionsBatchAsync(
+        IReadOnlyCollection<(int ProgramId, int CourseId, int TeacherUserId, IReadOnlyDictionary<string, bool> Flags)> groups,
+        int hodUserId)
+    {
+        if (groups.Count == 0)
+        {
+            return;
+        }
+
+        var typeMap = await GetPermissionTypeMapAsync();
+
+        // Resolve ProgramCourseIds in one query; create only missing links (same as EnsureProgramCourseAsync).
+        var programIds = groups.Select(g => g.ProgramId).Distinct().ToList();
+        var courseIds = groups.Select(g => g.CourseId).Distinct().ToList();
+        var links = await _context.AcademicProgramCourses
+            .AsNoTracking()
+            .Where(pc => programIds.Contains(pc.ProgramId) && courseIds.Contains(pc.CourseId))
+            .Select(pc => new { pc.ProgramId, pc.CourseId, pc.ProgramCourseId })
+            .ToListAsync();
+        var programCourseIdByKey = links
+            .GroupBy(x => (x.ProgramId, x.CourseId))
+            .ToDictionary(g => g.Key, g => g.Min(x => x.ProgramCourseId));
+
+        foreach (var key in groups.Select(g => (g.ProgramId, g.CourseId)).Distinct())
+        {
+            if (!programCourseIdByKey.ContainsKey(key))
+            {
+                programCourseIdByKey[key] = await EnsureProgramCourseAsync(key.ProgramId, key.CourseId);
+            }
+        }
+
+        var programCourseIds = programCourseIdByKey.Values.Distinct().ToList();
+        var existingRows = await _context.TeacherPermissions
+            .Where(x => programCourseIds.Contains(x.ProgramCourseId))
+            .ToListAsync();
+        var existingByKey = existingRows
+            .GroupBy(x => (x.ProgramCourseId, x.PermissionTypeId, x.TeacherUserId))
+            .ToDictionary(g => g.Key, g => g.First());
+
+        foreach (var group in groups)
+        {
+            var programCourseId = programCourseIdByKey[(group.ProgramId, group.CourseId)];
+            foreach (var (permissionType, isAllowed) in group.Flags)
+            {
+                if (!typeMap.TryGetValue(permissionType, out var typeId))
+                {
+                    throw new InvalidOperationException("Invalid permission type.");
+                }
+
+                var key = (programCourseId, typeId, group.TeacherUserId);
+                if (existingByKey.TryGetValue(key, out var target))
+                {
+                    if (isAllowed)
+                    {
+                        if (!target.IsAllowed || target.HoduserId != hodUserId)
+                        {
+                            target.IsAllowed = true;
+                            target.HoduserId = hodUserId;
+                        }
+                    }
+                    else
+                    {
+                        target.IsAllowed = false;
+                        target.HoduserId = hodUserId;
+                    }
+                }
+                else
+                {
+                    var created = new TeacherPermission
+                    {
+                        TeacherUserId = group.TeacherUserId,
+                        ProgramCourseId = programCourseId,
+                        PermissionTypeId = typeId,
+                        HoduserId = hodUserId,
+                        IsAllowed = isAllowed
+                    };
+                    _context.TeacherPermissions.Add(created);
+                    existingByKey[key] = created;
+                }
+            }
+        }
+
+        await _context.SaveChangesAsync();
+    }
+
     public async Task<UpdateTeacherPermissionResultDto> SetPermissionAsync(
         int programId,
         int courseId,

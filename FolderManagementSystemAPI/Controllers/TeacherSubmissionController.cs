@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using FolderManagementSystemAPI.Services;
@@ -20,6 +21,7 @@ public class TeacherSubmissionController : ControllerBase
     private readonly CourseFolderProvisioningService _folderProvisioning;
     private readonly AssessmentCourseFolderLinkService _assessmentFolderLink;
     private readonly AssessmentFolderSyncService _assessmentFolderSync;
+    private readonly NotificationService _notificationService;
 
     public TeacherSubmissionController(
         FolderManagementDbContext context,
@@ -29,8 +31,10 @@ public class TeacherSubmissionController : ControllerBase
         FolderAutoContentService autoContentService,
         CourseFolderProvisioningService folderProvisioning,
         AssessmentCourseFolderLinkService assessmentFolderLink,
-        AssessmentFolderSyncService assessmentFolderSync)
+        AssessmentFolderSyncService assessmentFolderSync,
+        NotificationService notificationService)
     {
+        _notificationService = notificationService;
         _context = context;
         _environment = environment;
         _permissionService = permissionService;
@@ -919,6 +923,119 @@ public class TeacherSubmissionController : ControllerBase
        ========================================================= */
 
     // Submits the folder, locks it, and moves it to HOD submission area
+    /// <summary>
+    /// Download an HOD-approved course folder as a ZIP that keeps the folder structure
+    /// (a-Course Objectives, h-Solutions/..., i-Samples/... ) with every file in it.
+    /// </summary>
+    [HttpGet("offered-course/{offeredCourseId:int}/download-zip")]
+    public async Task<IActionResult> DownloadApprovedFolderZip(
+        int offeredCourseId,
+        [FromQuery] int teacherUserId)
+    {
+        var oc = await _context.OfferedCourses
+            .AsNoTracking()
+            .Include(x => x.Course)
+            .Include(x => x.Section)
+                .ThenInclude(s => s.Session)
+                    .ThenInclude(s => s.Program)
+            .FirstOrDefaultAsync(x => x.OfferedCourseId == offeredCourseId);
+
+        if (oc == null)
+        {
+            return NotFound(new { message = "Offered course not found." });
+        }
+
+        var callerRole = User.FindFirst(JwtTokenService.RoleClaim)?.Value
+            ?? User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value
+            ?? User.FindFirst("role")?.Value ?? string.Empty;
+        var isReviewer = callerRole.Equals("HOD", StringComparison.OrdinalIgnoreCase)
+            || callerRole.Equals("Admin", StringComparison.OrdinalIgnoreCase)
+            || callerRole.Equals("SectionAdmin", StringComparison.OrdinalIgnoreCase);
+        if (!isReviewer && oc.TeacherUserId != teacherUserId)
+        {
+            return BadRequest(new { message = "This course is not assigned to this teacher." });
+        }
+
+        var folder = await GetCourseFolderInfoByOfferedCourseAsync(offeredCourseId);
+        if (folder == null || !string.Equals(folder.FolderStatus, "Approved", StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new { message = "The folder can be downloaded after the HOD approves it." });
+        }
+
+        var directories = await _context.CourseFolderDirectories
+            .AsNoTracking()
+            .Where(d => d.CourseFolderId == folder.CourseFolderId)
+            .ToListAsync();
+        var directoryIds = directories.Select(d => d.DirectoryId).ToList();
+        var files = await _context.CourseFolderFiles
+            .AsNoTracking()
+            .Where(f => directoryIds.Contains(f.DirectoryId))
+            .ToListAsync();
+
+        var root = (folder.RootFolderPath ?? string.Empty).Replace('\\', '/').TrimEnd('/');
+        string Relative(string path)
+        {
+            var normalized = (path ?? string.Empty).Replace('\\', '/');
+            return normalized.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase)
+                ? normalized[(root.Length + 1)..]
+                : Path.GetFileName(normalized);
+        }
+
+        static string Safe(string value) =>
+            string.Concat(value.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch)).Trim();
+
+        var zipRoot = Safe($"{oc.Course.CourseTitle} - {oc.Section.SectionName} ({oc.Section.Session.Program?.ProgramCode}) Course Folder");
+
+        await using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            // Keep empty folders visible too.
+            foreach (var directory in directories.OrderBy(d => d.DirectoryPath))
+            {
+                var rel = Relative(directory.DirectoryPath);
+                if (!string.IsNullOrWhiteSpace(rel))
+                {
+                    zip.CreateEntry($"{zipRoot}/{rel.TrimEnd('/')}/");
+                }
+            }
+
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var missing = new List<string>();
+            foreach (var file in files.OrderBy(f => f.FilePath))
+            {
+                var absolute = FolderStoragePath.Resolve(_environment, file.FilePath);
+                var rel = Relative(file.FilePath);
+                if (!System.IO.File.Exists(absolute))
+                {
+                    missing.Add(rel);
+                    continue;
+                }
+
+                var entryName = $"{zipRoot}/{rel}";
+                var suffix = 2;
+                while (!used.Add(entryName))
+                {
+                    entryName = $"{zipRoot}/{Path.GetDirectoryName(rel)?.Replace('\\', '/')}/{Path.GetFileNameWithoutExtension(rel)} ({suffix++}){Path.GetExtension(rel)}";
+                }
+
+                zip.CreateEntryFromFile(absolute, entryName, CompressionLevel.Optimal);
+            }
+
+            if (missing.Count > 0)
+            {
+                var note = zip.CreateEntry($"{zipRoot}/_missing-files.txt");
+                await using var writer = new StreamWriter(note.Open());
+                await writer.WriteLineAsync("These files are listed in the folder but were not found on the server:");
+                foreach (var m in missing)
+                {
+                    await writer.WriteLineAsync(m);
+                }
+            }
+        }
+
+        return File(buffer.ToArray(), "application/zip", $"{zipRoot}.zip");
+    }
+
     [HttpPost("offered-course/{offeredCourseId:int}/submit")]
     public async Task<ActionResult<SubmitFolderResultDto>> SubmitFolder(
         int offeredCourseId,
@@ -1050,6 +1167,31 @@ public class TeacherSubmissionController : ControllerBase
             teacherUserId,
             "Submitted",
             "Folder submitted successfully.");
+
+        try
+        {
+            var info = await _context.OfferedCourses
+                .AsNoTracking()
+                .Where(x => x.OfferedCourseId == offeredCourseId)
+                .Select(x => new
+                {
+                    Teacher = x.TeacherUser.FullName,
+                    x.Course.CourseTitle,
+                    x.Section.SectionName,
+                    ProgramCode = x.Section.Session.Program.ProgramCode
+                })
+                .FirstOrDefaultAsync();
+
+            await _notificationService.NotifyHodUsersAsync(
+                "Course folder submitted for review",
+                $"{info?.Teacher} submitted the {info?.CourseTitle} {info?.SectionName} ({info?.ProgramCode}) course folder. It awaits HOD approval in Submitted Folders.",
+                "CourseFolderSubmitted",
+                offeredCourseId);
+        }
+        catch
+        {
+            // The submission already succeeded; a notification failure must not undo it.
+        }
 
         return Ok(new SubmitFolderResultDto
         {

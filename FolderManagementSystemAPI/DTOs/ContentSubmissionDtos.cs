@@ -60,6 +60,8 @@ public class HodContentSubmissionDetailDto : HodContentReviewItemDto
     public List<WeeklyTopicDto> Weeks { get; set; } = new();
     public CloPloMatrixDto? CloPloMatrix { get; set; }
     public CloTaskMatrixDto? CloTaskMatrix { get; set; }
+    /// <summary>Mid / Final exam paper(s) submitted for HOD review.</summary>
+    public List<ExamPaperReviewDto> Exams { get; set; } = new();
 }
 
 public class ReviewContentSubmissionDto
@@ -73,4 +75,20 @@ public class ReviewContentResultDto
     public string Message { get; set; } = string.Empty;
     public int SubmissionId { get; set; }
     public string SubmissionStatus { get; set; } = string.Empty;
+}
+
+public class ExamPaperReviewDto
+{
+    public int AssessmentId { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public decimal? TotalMarks { get; set; }
+    public List<ExamPaperQuestionReviewDto> Questions { get; set; } = new();
+}
+
+public class ExamPaperQuestionReviewDto
+{
+    public string QuestionNo { get; set; } = string.Empty;
+    public string QuestionText { get; set; } = string.Empty;
+    public decimal? Marks { get; set; }
+    public List<string> CloCodes { get; set; } = new();
 }

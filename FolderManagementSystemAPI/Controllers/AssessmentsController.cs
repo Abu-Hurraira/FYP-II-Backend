@@ -287,6 +287,11 @@ public class AssessmentsController : ControllerBase
 
         var hasLab = await _assessmentFolderSync.CourseHasLabAsync(offeredCourseId);
 
+        var examCode = ContentSubmissionTypeCodes.ExamCodeForAssessmentType(type.AssessmentTypeName);
+        var examStatus = examCode == null
+            ? null
+            : await _contentSubmissionService.GetExamReviewStatusAsync(context.ProgramCourseId, context.SessionId, examCode);
+
         var assessments = await _context.Assessments
             .AsNoTracking()
             .Include(a => a.AssessmentQuestions)
@@ -337,6 +342,11 @@ public class AssessmentsController : ControllerBase
             {
                 status = "Empty";
             }
+            else if (!hasSolution || !hasSamples)
+            {
+                // Paper saved: next step is uploading the solution and samples.
+                status = "Upload samples and solution";
+            }
             else if (!a.IsSetupComplete)
             {
                 status = "Set up";
@@ -344,10 +354,6 @@ public class AssessmentsController : ControllerBase
             else if (!hasMarks)
             {
                 status = "Ready to enter marks";
-            }
-            else if (!hasSolution || !hasSamples)
-            {
-                status = "Add sample and solutions";
             }
             else
             {
@@ -357,6 +363,7 @@ public class AssessmentsController : ControllerBase
 
             return new AssessmentListItemDto
             {
+                ContentStatus = examStatus,
                 AssessmentId = a.AssessmentId,
                 OfferedCourseId = a.OfferedCourseId,
                 AssessmentTypeId = a.AssessmentTypeId,
@@ -445,6 +452,12 @@ public class AssessmentsController : ControllerBase
             {
                 message = "Setup is complete and the mark sheet is unlocked. Tap Reopen setup before editing questions."
             });
+        }
+
+        var examLock = await ExamPaperLockMessageAsync(assessment.OfferedCourseId, assessment.AssessmentType?.AssessmentTypeName, blockApproved: false);
+        if (examLock != null)
+        {
+            return BadRequest(new { message = examLock });
         }
 
         var context = await ResolveOfferedCourseContextAsync(assessment.OfferedCourseId);
@@ -650,6 +663,12 @@ public class AssessmentsController : ControllerBase
             {
                 message = "Setup is complete and the mark sheet is unlocked. Tap Reopen setup before editing questions."
             });
+        }
+
+        var examLock = await ExamPaperLockMessageAsync(assessment.OfferedCourseId, assessment.AssessmentType?.AssessmentTypeName, blockApproved: false);
+        if (examLock != null)
+        {
+            return BadRequest(new { message = examLock });
         }
 
         var context = await ResolveOfferedCourseContextAsync(assessment.OfferedCourseId);
@@ -1247,6 +1266,12 @@ public class AssessmentsController : ControllerBase
             });
         }
 
+        var examLock = await ExamPaperLockMessageAsync(assessment.OfferedCourseId, assessment.AssessmentType?.AssessmentTypeName, blockApproved: false);
+        if (examLock != null)
+        {
+            return BadRequest(new { message = examLock });
+        }
+
         var context = await ResolveOfferedCourseContextAsync(assessment.OfferedCourseId);
         if (context == null)
         {
@@ -1361,6 +1386,12 @@ public class AssessmentsController : ControllerBase
         if (!await CanManageAssessmentsAsync(context, dto.TeacherUserId, typeName))
         {
             return BadRequest(new { message = "You do not have permission to reopen setup for this assessment." });
+        }
+
+        var examLock = await ExamPaperLockMessageAsync(assessment.OfferedCourseId, assessment.AssessmentType?.AssessmentTypeName, blockApproved: true);
+        if (examLock != null)
+        {
+            return BadRequest(new { message = examLock });
         }
 
         assessment.IsSetupComplete = false;
@@ -2186,6 +2217,11 @@ public class AssessmentsController : ControllerBase
         {
             status = "Empty";
         }
+        else if (!hasSolution || !hasSamples)
+        {
+            // Paper saved: next step is uploading the solution and samples.
+            status = "Upload samples and solution";
+        }
         else if (!assessment.IsSetupComplete)
         {
             status = "Set up";
@@ -2193,10 +2229,6 @@ public class AssessmentsController : ControllerBase
         else if (!hasMarks)
         {
             status = "Ready to enter marks";
-        }
-        else if (!hasSolution || !hasSamples)
-        {
-            status = "Add sample and solutions";
         }
         else
         {
@@ -2958,6 +2990,38 @@ public class AssessmentsController : ControllerBase
         };
 
         return Ok(result);
+    }
+
+    /// <summary>
+    /// Mid / Final papers are locked while awaiting HOD review (and, when blockApproved, after approval).
+    /// Returns a message when the paper may not be changed, otherwise null.
+    /// </summary>
+    private async Task<string?> ExamPaperLockMessageAsync(int offeredCourseId, string? typeName, bool blockApproved)
+    {
+        var examCode = ContentSubmissionTypeCodes.ExamCodeForAssessmentType(typeName);
+        if (examCode == null)
+        {
+            return null;
+        }
+
+        var context = await ResolveOfferedCourseContextAsync(offeredCourseId);
+        if (context == null)
+        {
+            return null;
+        }
+
+        var status = await _contentSubmissionService.GetExamReviewStatusAsync(context.ProgramCourseId, context.SessionId, examCode);
+        if (status == ContentStatuses.PendingReview)
+        {
+            return "This exam paper is awaiting HOD review and cannot be changed.";
+        }
+
+        if (blockApproved && status == ContentStatuses.Approved)
+        {
+            return "This exam paper is approved by the HOD and is locked.";
+        }
+
+        return null;
     }
 
     private async Task<OfferedCourseAssessmentContext?> ResolveOfferedCourseContextAsync(int offeredCourseId)
