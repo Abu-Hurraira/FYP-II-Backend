@@ -334,15 +334,40 @@ public class CloAttainmentService
                 return (false, "One or more students are not enrolled in this offered course.");
             }
 
-            var maxMarks = question.Marks is > 0 ? question.Marks.Value : 0;
+            var maxMarks = question.Marks ?? 0;
             if (entry.ObtainedMarks is < 0)
             {
                 return (false, "Obtained marks cannot be negative.");
             }
 
-            if (maxMarks > 0 && entry.ObtainedMarks > maxMarks)
+            if (entry.ObtainedMarks > maxMarks)
             {
-                return (false, $"Marks for {question.QuestionNo} cannot exceed {maxMarks}.");
+                return (false, $"Marks for {question.QuestionNo} cannot exceed {maxMarks:0.##}.");
+            }
+        }
+
+        // Sync assessment-level totals: convert paper-scale scores into assessment TotalMarks weight.
+        var gradeableList = assessment.AssessmentQuestions
+            .Where(q => gradeableIds.Contains(q.QuestionId))
+            .ToList();
+        var paperMax = gradeableList.Sum(q => q.Marks ?? 0);
+        var assessmentWeight = assessment.TotalMarks is > 0 ? assessment.TotalMarks.Value : paperMax;
+
+        // Check each student's total marks against total paper marks
+        var studentProposedTotals = dto.Marks
+            .Where(m => m.ObtainedMarks != null)
+            .GroupBy(m => m.StudentId)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.ObtainedMarks!.Value));
+
+        foreach (var (stId, proposedTotal) in studentProposedTotals)
+        {
+            if (paperMax > 0 && proposedTotal > paperMax + 0.01m)
+            {
+                var studentArid = await _context.Students
+                    .Where(s => s.StudentId == stId)
+                    .Select(s => s.AridNo)
+                    .FirstOrDefaultAsync() ?? $"Student {stId}";
+                return (false, $"Total obtained marks for {studentArid} ({proposedTotal:0.##}) cannot exceed total marks ({paperMax:0.##}).");
             }
         }
 
@@ -383,13 +408,6 @@ public class CloAttainmentService
             }
         }
 
-        // Sync assessment-level totals: convert paper-scale scores into assessment TotalMarks weight.
-        var gradeableList = assessment.AssessmentQuestions
-            .Where(q => gradeableIds.Contains(q.QuestionId))
-            .ToList();
-        var paperMax = gradeableList.Sum(q => q.Marks ?? 0);
-        var assessmentWeight = assessment.TotalMarks is > 0 ? assessment.TotalMarks.Value : paperMax;
-
         var remainingMarks = existingLookup.Values
             .GroupBy(m => m.StudentId)
             .ToDictionary(g => g.Key, g => g.Sum(x => x.ObtainedMarks));
@@ -412,8 +430,8 @@ public class CloAttainmentService
             }
 
             var converted = paperMax > 0 && assessmentWeight > 0
-                ? Math.Round(rawTotal / paperMax * assessmentWeight, 2, MidpointRounding.AwayFromZero)
-                : rawTotal;
+                ? Math.Min(assessmentWeight, Math.Round(rawTotal / paperMax * assessmentWeight, 2, MidpointRounding.AwayFromZero))
+                : Math.Min(assessmentWeight, rawTotal);
 
             if (assessmentLookup.TryGetValue(studentId, out var row))
             {
@@ -1726,6 +1744,352 @@ public class CloAttainmentService
         }
 
         return (Math.Round(obtained, 2), Math.Round(maximum, 2));
+    }
+
+    /// <summary>
+    /// Student-centric PLO achievement across all courses for the student in a program.
+    /// Returns each PLO's combined obtained / maximum score across mapped courses,
+    /// and the drill-down course-by-course score breakdown for each PLO.
+    /// </summary>
+    public async Task<StudentProgramPloSummaryDto?> GetStudentProgramPloSummaryAsync(int programId, int studentId)
+    {
+        const decimal failThreshold = 50m;
+        var warnings = new List<string>();
+
+        var student = await _context.Students
+            .AsNoTracking()
+            .Include(s => s.Section)
+                .ThenInclude(sec => sec.Session)
+                    .ThenInclude(sess => sess.Program)
+            .FirstOrDefaultAsync(s => s.StudentId == studentId);
+
+        if (student == null)
+        {
+            return null;
+        }
+
+        var program = await _context.AcademicPrograms
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.ProgramId == programId);
+
+        var plos = await _context.Plos
+            .AsNoTracking()
+            .Where(p => p.ProgramId == programId)
+            .OrderBy(p => p.Plocode)
+            .ToListAsync();
+
+        if (plos.Count == 0)
+        {
+            warnings.Add("No PLOs are defined for this program.");
+        }
+
+        // Student's enrolled courses across this program (or all enrolled offered courses)
+        var studentSocOfferedCourseIds = await _context.StudentOfferedCourses
+            .AsNoTracking()
+            .Where(soc => soc.StudentId == studentId)
+            .Select(soc => soc.OfferedCourseId)
+            .ToListAsync();
+
+        var sectionOfferedCourseIds = await _context.OfferedCourses
+            .AsNoTracking()
+            .Where(oc => oc.SectionId == student.SectionId)
+            .Select(oc => oc.OfferedCourseId)
+            .ToListAsync();
+
+        var allOfferedCourseIds = studentSocOfferedCourseIds
+            .Union(sectionOfferedCourseIds)
+            .Distinct()
+            .ToList();
+
+        var offeredCourses = allOfferedCourseIds.Count == 0
+            ? new List<OfferedCourse>()
+            : await _context.OfferedCourses
+                .AsNoTracking()
+                .Include(oc => oc.Course)
+                .Include(oc => oc.Section)
+                    .ThenInclude(sec => sec.Session)
+                .Include(oc => oc.TeacherUser)
+                .Where(oc => allOfferedCourseIds.Contains(oc.OfferedCourseId))
+                .ToListAsync();
+
+        var courseIds = offeredCourses.Select(oc => oc.CourseId).Distinct().ToList();
+
+        var programCourses = await _context.AcademicProgramCourses
+            .AsNoTracking()
+            .Where(pc => pc.ProgramId == programId && courseIds.Contains(pc.CourseId))
+            .ToListAsync();
+
+        var pcLookup = programCourses.ToDictionary(pc => pc.CourseId, pc => pc.ProgramCourseId);
+        var allPcIds = programCourses.Select(pc => pc.ProgramCourseId).ToList();
+
+        // 1. CLO-PLO mappings (approved for the respective session)
+        var sessionIds = offeredCourses.Select(oc => oc.Section.SessionId).Distinct().ToList();
+        var cloPloMappings = allPcIds.Count == 0
+            ? new List<Ploclomapping>()
+            : await _context.Ploclomappings
+                .AsNoTracking()
+                .Include(m => m.Clo)
+                .Where(m => allPcIds.Contains(m.ProgramCourseId)
+                    && sessionIds.Contains(m.SessionId)
+                    && m.ContentStatus == ContentStatuses.Approved
+                    && m.Percentage != null
+                    && m.Percentage > 0)
+                .ToListAsync();
+
+        // 3. Assessments and Questions
+        var assessments = allOfferedCourseIds.Count == 0
+            ? new List<Assessment>()
+            : await _context.Assessments
+                .AsNoTracking()
+                .Include(a => a.AssessmentType)
+                .Include(a => a.AssessmentQuestions)
+                    .ThenInclude(q => q.AssessmentQuestionClomappings)
+                        .ThenInclude(cm => cm.Clo)
+                .Where(a => allOfferedCourseIds.Contains(a.OfferedCourseId))
+                .ToListAsync();
+
+        var allQuestionIds = assessments
+            .SelectMany(a => a.AssessmentQuestions)
+            .Select(q => q.QuestionId)
+            .Distinct()
+            .ToList();
+
+        var studentMarks = allQuestionIds.Count == 0
+            ? new Dictionary<int, decimal>()
+            : (await _context.StudentQuestionMarks
+                .AsNoTracking()
+                .Where(m => m.StudentId == studentId && allQuestionIds.Contains(m.QuestionId))
+                .ToListAsync())
+                .GroupBy(m => m.QuestionId)
+                .ToDictionary(g => g.Key, g => g.First().ObtainedMarks);
+
+        // 4. Compiled course results fallback
+        var compiledResults = allOfferedCourseIds.Count == 0
+            ? new Dictionary<int, StudentCourseResult>()
+            : (await _context.StudentCourseResults
+                .AsNoTracking()
+                .Where(r => r.StudentId == studentId && allOfferedCourseIds.Contains(r.OfferedCourseId))
+                .ToListAsync())
+                .GroupBy(r => r.OfferedCourseId)
+                .ToDictionary(g => g.Key, g => g.First());
+
+        var ploItems = new List<StudentPloItemDto>();
+
+        foreach (var plo in plos)
+        {
+            var ploCourses = new List<StudentPloCourseScoreDto>();
+
+            foreach (var oc in offeredCourses)
+            {
+                if (!pcLookup.TryGetValue(oc.CourseId, out var pcId))
+                {
+                    continue;
+                }
+
+                var courseSessionId = oc.Section.SessionId;
+
+                // Check approved CLO-PLO mappings for this course in its session
+                var mappedCloMappings = cloPloMappings
+                    .Where(m => m.ProgramCourseId == pcId && m.SessionId == courseSessionId && m.Ploid == plo.Ploid)
+                    .ToList();
+                var mappedCloIds = mappedCloMappings.Select(m => m.Cloid).Distinct().ToList();
+
+                if (mappedCloIds.Count == 0)
+                {
+                    continue;
+                }
+
+                var courseAssessments = assessments.Where(a => a.OfferedCourseId == oc.OfferedCourseId).ToList();
+                decimal courseObtained = 0;
+                decimal courseMax = 0;
+                var cloBreakdowns = new List<StudentPloCloScoreDto>();
+
+                if (mappedCloIds.Count > 0)
+                {
+                    // Compute per CLO breakdown
+                    foreach (var map in mappedCloMappings)
+                    {
+                        var cloQuestions = courseAssessments
+                            .SelectMany(a => a.AssessmentQuestions)
+                            .Where(q => q.AssessmentQuestionClomappings.Any(cm => cm.Cloid == map.Cloid))
+                            .GroupBy(q => q.QuestionId)
+                            .Select(g => g.First())
+                            .ToList();
+
+                        decimal cloMax = 0;
+                        decimal cloGot = 0;
+                        foreach (var q in cloQuestions)
+                        {
+                            var qMax = q.Marks ?? 0;
+                            if (qMax <= 0) continue;
+                            cloMax += qMax;
+                            if (studentMarks.TryGetValue(q.QuestionId, out var got))
+                            {
+                                cloGot += Math.Clamp(got, 0, qMax);
+                            }
+                        }
+
+                        decimal? cloPct = cloMax > 0 ? Math.Round((cloGot / cloMax) * 100m, 2) : (decimal?)null;
+                        cloBreakdowns.Add(new StudentPloCloScoreDto
+                        {
+                            CloId = map.Cloid,
+                            CloCode = map.Clo?.Clocode ?? $"CLO-{map.Cloid}",
+                            CloDescription = map.Clo?.Clodescription ?? string.Empty,
+                            Obtained = Math.Round(cloGot, 2),
+                            Maximum = Math.Round(cloMax, 2),
+                            Percentage = cloPct,
+                            Failed = cloPct.HasValue && cloPct.Value < failThreshold
+                        });
+                    }
+
+                    // Total course marks for this PLO across distinct questions mapped to any of the PLO's CLOs
+                    var ploQuestions = courseAssessments
+                        .SelectMany(a => a.AssessmentQuestions)
+                        .Where(q => q.AssessmentQuestionClomappings.Any(cm => mappedCloIds.Contains(cm.Cloid)))
+                        .GroupBy(q => q.QuestionId)
+                        .Select(g => g.First())
+                        .ToList();
+
+                    foreach (var q in ploQuestions)
+                    {
+                        var qMax = q.Marks ?? 0;
+                        if (qMax <= 0) continue;
+                        courseMax += qMax;
+                        if (studentMarks.TryGetValue(q.QuestionId, out var got))
+                        {
+                            courseObtained += Math.Clamp(got, 0, qMax);
+                        }
+                    }
+                }
+                else
+                {
+                    // Direct course mapping fallback: all course questions or compiled
+                    var allCourseQuestions = courseAssessments
+                        .SelectMany(a => a.AssessmentQuestions)
+                        .GroupBy(q => q.QuestionId)
+                        .Select(g => g.First())
+                        .ToList();
+
+                    if (allCourseQuestions.Count > 0)
+                    {
+                        foreach (var q in allCourseQuestions)
+                        {
+                            var qMax = q.Marks ?? 0;
+                            if (qMax <= 0) continue;
+                            courseMax += qMax;
+                            if (studentMarks.TryGetValue(q.QuestionId, out var got))
+                            {
+                                courseObtained += Math.Clamp(got, 0, qMax);
+                            }
+                        }
+                    }
+                    else if (compiledResults.TryGetValue(oc.OfferedCourseId, out var compiled) && compiled.TotalMax > 0)
+                    {
+                        courseObtained = compiled.TotalObtained;
+                        courseMax = compiled.TotalMax;
+                    }
+                }
+
+                decimal? coursePct = courseMax > 0 ? Math.Round((courseObtained / courseMax) * 100m, 2) : (decimal?)null;
+
+                ploCourses.Add(new StudentPloCourseScoreDto
+                {
+                    OfferedCourseId = oc.OfferedCourseId,
+                    CourseId = oc.CourseId,
+                    CourseCode = oc.Course.CourseCode,
+                    CourseTitle = oc.Course.CourseTitle,
+                    SectionName = oc.Section.SectionName,
+                    TeacherName = oc.TeacherUser?.FullName ?? string.Empty,
+                    Obtained = Math.Round(courseObtained, 2),
+                    Maximum = Math.Round(courseMax, 2),
+                    Percentage = coursePct,
+                    Failed = coursePct.HasValue && coursePct.Value < failThreshold,
+                    Clos = cloBreakdowns
+                });
+            }
+
+            decimal ploObtained = ploCourses.Sum(c => c.Obtained);
+            decimal ploMax = ploCourses.Sum(c => c.Maximum);
+            decimal? ploPercentage = ploMax > 0
+                ? Math.Round((ploObtained / ploMax) * 100m, 2)
+                : (decimal?)null;
+            bool ploFailed = ploPercentage.HasValue && ploPercentage.Value < failThreshold;
+
+            var failedClos = new List<string>();
+            var alertMessage = string.Empty;
+
+            if (ploFailed)
+            {
+                failedClos = ploCourses
+                    .SelectMany(c => c.Clos)
+                    .Where(clo => (clo.Percentage.HasValue && clo.Percentage.Value < failThreshold) || (clo.Maximum > 0 && clo.Obtained / clo.Maximum < 0.5m))
+                    .Select(clo => clo.CloCode)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                if (failedClos.Count == 0)
+                {
+                    failedClos = ploCourses
+                        .SelectMany(c => c.Clos)
+                        .OrderBy(clo => clo.Percentage ?? 0)
+                        .Select(clo => clo.CloCode)
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .Take(2)
+                        .ToList();
+                }
+
+                if (failedClos.Count > 0)
+                {
+                    string joinedClos;
+                    if (failedClos.Count == 1)
+                    {
+                        joinedClos = failedClos[0];
+                    }
+                    else if (failedClos.Count == 2)
+                    {
+                        joinedClos = $"{failedClos[0]} and {failedClos[1]}";
+                    }
+                    else
+                    {
+                        joinedClos = $"{string.Join(", ", failedClos.Take(failedClos.Count - 1))} and {failedClos[^1]}";
+                    }
+
+                    alertMessage = $"{joinedClos} should be repeated to pass {plo.Plocode}";
+                }
+            }
+
+            ploItems.Add(new StudentPloItemDto
+            {
+                PloId = plo.Ploid,
+                PloCode = plo.Plocode,
+                PloDescription = plo.Plodescription ?? string.Empty,
+                Obtained = Math.Round(ploObtained, 2),
+                Maximum = Math.Round(ploMax, 2),
+                Percentage = ploPercentage,
+                Failed = ploFailed,
+                CourseCount = ploCourses.Count,
+                FailedClos = failedClos,
+                AlertMessage = alertMessage,
+                Courses = ploCourses
+            });
+        }
+
+        return new StudentProgramPloSummaryDto
+        {
+            Student = new CloAttainmentStudentDto
+            {
+                StudentId = student.StudentId,
+                FullName = student.FullName,
+                AridNo = student.AridNo
+            },
+            ProgramId = programId,
+            ProgramCode = program?.ProgramCode ?? string.Empty,
+            ProgramName = program?.ProgramName ?? string.Empty,
+            SectionName = student.Section?.SectionName ?? string.Empty,
+            FailThresholdPercent = failThreshold,
+            Plos = ploItems,
+            Warnings = warnings
+        };
     }
 
     public sealed class OfferedCourseScope

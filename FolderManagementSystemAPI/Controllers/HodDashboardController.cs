@@ -35,7 +35,8 @@ public class HodDashboardController : ControllerBase
         [FromQuery] int pageSize = 12,
         [FromQuery] string? search = null,
         [FromQuery] bool lite = false,
-        [FromQuery] int? hodUserId = null)
+        [FromQuery] int? hodUserId = null,
+        [FromQuery] int? programId = null)
     {
         var effectiveHodUserId = hodUserId;
         if (effectiveHodUserId is null or <= 0)
@@ -72,6 +73,11 @@ public class HodDashboardController : ControllerBase
             ProgramName = oc.Section.Session.Program.ProgramName ?? string.Empty,
             ProgramCode = oc.Section.Session.Program.ProgramCode ?? string.Empty
         });
+
+        if (programId is > 0)
+        {
+            query = query.Where(oc => oc.ProgramId == programId.Value);
+        }
 
         if (!string.IsNullOrWhiteSpace(q))
         {
@@ -286,14 +292,16 @@ public class HodDashboardController : ControllerBase
     }
 
     [HttpGet("{hodUserId:int}/submitted-folders")]
-    public async Task<ActionResult<IEnumerable<HodSubmittedReviewDto>>> GetSubmittedFoldersForReview(int hodUserId)
+    public async Task<ActionResult<IEnumerable<HodSubmittedReviewDto>>> GetSubmittedFoldersForReview(
+        int hodUserId,
+        [FromQuery] int? programId = null)
     {
         if (!await IsValidHodAsync(hodUserId))
         {
             return NotFound(new { message = "HOD user not found." });
         }
 
-        var submitted = await (
+        var submittedQuery =
             from oc in _context.OfferedCourses.AsNoTracking()
             join cf in _context.CourseFolders.AsNoTracking() on oc.OfferedCourseId equals cf.OfferedCourseId
             where cf.FolderStatus == "Submitted" || cf.FolderStatus == "Approved"
@@ -310,7 +318,14 @@ public class HodDashboardController : ControllerBase
                 ProgramName = oc.Section.Session.Program.ProgramName ?? string.Empty,
                 CourseFolderId = cf.CourseFolderId,
                 FolderStatus = cf.FolderStatus ?? "Submitted"
-            }).ToListAsync();
+            };
+
+        if (programId is > 0)
+        {
+            submittedQuery = submittedQuery.Where(x => x.ProgramId == programId.Value);
+        }
+
+        var submitted = await submittedQuery.ToListAsync();
 
         var folderIds = submitted.Select(x => x.CourseFolderId).Distinct().ToList();
         var submittedAtMap = folderIds.Count == 0

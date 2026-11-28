@@ -88,6 +88,15 @@ public class CourseFolderFileDto
     public DateTime UploadedAt { get; set; }
 }
 
+public class CourseFolderContentsDto
+{
+    public int DirectoryId { get; set; }
+    public string DirectoryName { get; set; } = string.Empty;
+    public string TemplateCode { get; set; } = string.Empty;
+    public List<CourseFolderItemDto> Folders { get; set; } = new();
+    public List<CourseFolderFileDto> Files { get; set; } = new();
+}
+
 public class FolderUploadResultDto
 {
     public string Message { get; set; } = string.Empty;

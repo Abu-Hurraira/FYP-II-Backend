@@ -45,6 +45,10 @@ public class OfferedCoursesController : ControllerBase
                 CourseTitle = oc.Course.CourseTitle,
                 CourseCode = oc.Course.CourseCode,
 
+                ProgramId = oc.Section.Session.ProgramId,
+                ProgramName = oc.Section.Session.Program.ProgramName ?? string.Empty,
+                ProgramCode = oc.Section.Session.Program.ProgramCode ?? string.Empty,
+
                 TeacherUserId = oc.TeacherUserId,
                 TeacherName = oc.TeacherUser.FullName,
                 TeacherEmail = oc.TeacherUser.Email
@@ -86,6 +90,10 @@ public class OfferedCoursesController : ControllerBase
                 CourseTitle = oc.Course.CourseTitle,
                 CourseCode = oc.Course.CourseCode,
 
+                ProgramId = oc.Section.Session.ProgramId,
+                ProgramName = oc.Section.Session.Program.ProgramName ?? string.Empty,
+                ProgramCode = oc.Section.Session.Program.ProgramCode ?? string.Empty,
+
                 TeacherUserId = oc.TeacherUserId,
                 TeacherName = oc.TeacherUser.FullName,
                 TeacherEmail = oc.TeacherUser.Email
@@ -116,6 +124,10 @@ public class OfferedCoursesController : ControllerBase
                 CourseId = oc.CourseId,
                 CourseTitle = oc.Course.CourseTitle,
                 CourseCode = oc.Course.CourseCode,
+
+                ProgramId = oc.Section.Session.ProgramId,
+                ProgramName = oc.Section.Session.Program.ProgramName ?? string.Empty,
+                ProgramCode = oc.Section.Session.Program.ProgramCode ?? string.Empty,
 
                 TeacherUserId = oc.TeacherUserId,
                 TeacherName = oc.TeacherUser.FullName,
@@ -615,6 +627,9 @@ public class OfferedCoursesController : ControllerBase
                 CourseId = oc.CourseId,
                 CourseTitle = oc.Course.CourseTitle,
                 CourseCode = oc.Course.CourseCode,
+                ProgramId = oc.Section.Session.ProgramId,
+                ProgramName = oc.Section.Session.Program.ProgramName ?? string.Empty,
+                ProgramCode = oc.Section.Session.Program.ProgramCode ?? string.Empty,
                 TeacherUserId = oc.TeacherUserId,
                 TeacherName = oc.TeacherUser.FullName,
                 TeacherEmail = oc.TeacherUser.Email

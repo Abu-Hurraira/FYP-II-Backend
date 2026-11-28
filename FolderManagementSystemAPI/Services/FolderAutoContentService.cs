@@ -1,3 +1,5 @@
+using System.Globalization;
+using ClosedXML.Excel;
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using Microsoft.Data.SqlClient;
@@ -381,11 +383,15 @@ public class FolderAutoContentService
             // FCAR is optional until the teacher completes the main report fields.
         }
 
-        await RemovePublishedTemplateFilesAsync(
-            folderRecord.CourseFolderId,
-            templates,
-            "e",
-            "Attendance Record");
+        try
+        {
+            await PublishAttendanceRecordAsync(offeredCourseId, teacherUserId);
+            imported++;
+        }
+        catch (Exception)
+        {
+            // Attendance publish is best-effort during bulk folder generation.
+        }
 
         return imported;
     }
@@ -499,12 +505,24 @@ public class FolderAutoContentService
         await SeedMany("i", "Final Exam Average Sample", "Final Exam Average Sample", new[] { "Final_Average.pdf" });
         await SeedMany("i", "Final Exam Worst Sample", "Final Exam Worst Sample", new[] { "Final_Worst.pdf" });
 
-        await SeedPdf(
-            "m",
-            "Technology Involved",
-            "TechnologyInvolved.pdf",
-            "Technology Involved",
-            new[] { "Spreadsheet tools for lab data", "Simulation software for circuits", "LMS for assignment submission" });
+        if (await CountCategoryFilesAsync(folderRecord.CourseFolderId, "m", "Technology Involved") == 0)
+        {
+            var techLines = BuildTechnologyLinesForCourse(oc.Course.CourseCode, oc.Course.CourseTitle);
+            var techDocx = StructuredSectionsWordGenerator.GenerateParagraphDoc(
+                "Technology Involved",
+                subtitle,
+                techLines);
+            await InsertPhysicalFileAsync(
+                folderRecord.CourseFolderId,
+                templates,
+                "m",
+                teacherUserId,
+                "Technology Involved",
+                "Technology-Involved.docx",
+                techDocx,
+                MockRemark);
+            seeded++;
+        }
         await SeedPdf(
             "n",
             "Design Techniques Practiced",
@@ -569,8 +587,8 @@ public class FolderAutoContentService
                 PublishedRemark);
         }
 
-        var resultPdf = await BuildCourseResultPdfAsync(offeredCourseId, teacherUserId, subtitle);
-        if (resultPdf != null)
+        var resultDocx = await BuildCourseResultDocxAsync(offeredCourseId, teacherUserId);
+        if (resultDocx != null)
         {
             await UpsertPhysicalPdfAsync(
                 folderRecord.CourseFolderId,
@@ -578,13 +596,13 @@ public class FolderAutoContentService
                 "k",
                 teacherUserId,
                 "Result",
-                "course-result.pdf",
-                resultPdf,
+                "Award-List.docx",
+                resultDocx,
                 PublishedRemark);
         }
 
-        var outcomesPdf = await BuildOutcomesAssessmentPdfAsync(offeredCourseId, teacherUserId, subtitle);
-        if (outcomesPdf != null)
+        var outcomesDocx = await BuildOutcomesAssessmentDocxAsync(offeredCourseId, teacherUserId, subtitle);
+        if (outcomesDocx != null)
         {
             await UpsertPhysicalPdfAsync(
                 folderRecord.CourseFolderId,
@@ -592,8 +610,22 @@ public class FolderAutoContentService
                 "l",
                 teacherUserId,
                 "Outcomes Assessment",
-                "outcomes-assessment.pdf",
-                outcomesPdf,
+                "Outcomes-Assessment.docx",
+                outcomesDocx,
+                PublishedRemark);
+        }
+
+        var technologyDocx = await BuildTechnologyInvolvedDocxAsync(offeredCourseId, subtitle);
+        if (technologyDocx != null)
+        {
+            await UpsertPhysicalPdfAsync(
+                folderRecord.CourseFolderId,
+                templates,
+                "m",
+                teacherUserId,
+                "Technology Involved",
+                "Technology-Involved.docx",
+                technologyDocx,
                 PublishedRemark);
         }
     }
@@ -637,20 +669,28 @@ public class FolderAutoContentService
                 break;
             case "result":
             case "results":
-                fileBytes = await BuildCourseResultPdfAsync(offeredCourseId, teacherUserId, subtitle);
+                fileBytes = await BuildCourseResultDocxAsync(offeredCourseId, teacherUserId);
                 templateCode = "k";
                 fileCategory = "Result";
-                fileName = "course-result.pdf";
+                fileName = "Award-List.docx";
                 break;
             case "outcomes":
             case "assessment":
-                fileBytes = await BuildOutcomesAssessmentPdfAsync(offeredCourseId, teacherUserId, subtitle);
+                fileBytes = await BuildOutcomesAssessmentDocxAsync(offeredCourseId, teacherUserId, subtitle);
                 templateCode = "l";
                 fileCategory = "Outcomes Assessment";
-                fileName = "outcomes-assessment.pdf";
+                fileName = "Outcomes-Assessment.docx";
+                break;
+            case "technology":
+            case "technology-involved":
+                fileBytes = await BuildTechnologyInvolvedDocxAsync(offeredCourseId, subtitle);
+                templateCode = "m";
+                fileCategory = "Technology Involved";
+                fileName = "Technology-Involved.docx";
                 break;
             default:
-                throw new InvalidOperationException("Unknown folder section. Use marks, result, or outcomes.");
+                throw new InvalidOperationException(
+                    "Unknown folder section. Use marks, result, outcomes, or technology.");
         }
 
         if (fileBytes == null || fileBytes.Length == 0)
@@ -670,6 +710,129 @@ public class FolderAutoContentService
             PublishedRemark);
 
         return (fileBytes, fileName);
+    }
+
+    /// <summary>
+    /// Builds the attendance sheet as .xlsx and writes it into submitted folder template e
+    /// (e-Attendance Record).
+    /// </summary>
+    public async Task PublishAttendanceRecordAsync(int offeredCourseId, int teacherUserId)
+    {
+        var existingFolder = await _context.CourseFolders
+            .AsNoTracking()
+            .FirstOrDefaultAsync(f => f.OfferedCourseId == offeredCourseId);
+        if (existingFolder != null && IsFolderLocked(existingFolder.FolderStatus))
+        {
+            throw new InvalidOperationException("Folder is locked after submission.");
+        }
+
+        var oc = await _context.OfferedCourses
+            .Include(x => x.Course)
+            .Include(x => x.Section)
+            .FirstOrDefaultAsync(x => x.OfferedCourseId == offeredCourseId)
+            ?? throw new InvalidOperationException("Offered course not found.");
+
+        var students = await (
+            from soc in _context.StudentOfferedCourses.AsNoTracking()
+            join student in _context.Students.AsNoTracking() on soc.StudentId equals student.StudentId
+            where soc.OfferedCourseId == offeredCourseId
+            orderby student.AridNo, student.FullName
+            select student).ToListAsync();
+
+        if (students.Count == 0)
+        {
+            return;
+        }
+
+        var records = await _context.AttendanceRecords
+            .AsNoTracking()
+            .Where(r => r.OfferedCourseId == offeredCourseId)
+            .ToListAsync();
+
+        var dates = records
+            .Select(r => r.AttendanceDate)
+            .Distinct()
+            .OrderBy(d => d)
+            .ToList();
+
+        var byStudent = records
+            .GroupBy(r => r.StudentId)
+            .ToDictionary(g => g.Key, g => g.ToDictionary(x => x.AttendanceDate, x => x.Status));
+
+        byte[] excelBytes;
+        using (var workbook = new XLWorkbook())
+        {
+            var worksheet = workbook.Worksheets.Add("Attendance");
+            worksheet.Cell(1, 1).Value = "ARID";
+            worksheet.Cell(1, 2).Value = "Student";
+            for (var i = 0; i < dates.Count; i++)
+            {
+                worksheet.Cell(1, 3 + i).Value = dates[i].ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            }
+
+            worksheet.Row(1).Style.Font.Bold = true;
+
+            for (var rowIndex = 0; rowIndex < students.Count; rowIndex++)
+            {
+                var student = students[rowIndex];
+                var excelRow = rowIndex + 2;
+                worksheet.Cell(excelRow, 1).Value = student.AridNo ?? string.Empty;
+                worksheet.Cell(excelRow, 2).Value = student.FullName ?? string.Empty;
+
+                byStudent.TryGetValue(student.StudentId, out var studentRecords);
+                for (var i = 0; i < dates.Count; i++)
+                {
+                    if (studentRecords != null &&
+                        studentRecords.TryGetValue(dates[i], out var status))
+                    {
+                        worksheet.Cell(excelRow, 3 + i).Value = StatusToAttendanceLetter(status);
+                    }
+                }
+            }
+
+            worksheet.Columns().AdjustToContents();
+
+            using var stream = new MemoryStream();
+            workbook.SaveAs(stream);
+            excelBytes = stream.ToArray();
+        }
+
+        if (excelBytes.Length == 0)
+        {
+            return;
+        }
+
+        var folderRecord = await _folderProvisioning.EnsureMasterFolderAsync(offeredCourseId, teacherUserId);
+        var templates = await LoadTemplateItemsAsync();
+        var safeCode = SanitizeFileName(oc.Course.CourseCode ?? "Course");
+        var safeSection = SanitizeFileName(oc.Section.SectionName ?? "Section");
+        var fileName = $"Attendance-Record-{safeCode}-{safeSection}.xlsx";
+
+        await UpsertPhysicalPdfAsync(
+            folderRecord.CourseFolderId,
+            templates,
+            "e",
+            teacherUserId,
+            "Attendance Record",
+            fileName,
+            excelBytes,
+            PublishedRemark);
+    }
+
+    private static string StatusToAttendanceLetter(string? status)
+    {
+        if (string.IsNullOrWhiteSpace(status))
+        {
+            return string.Empty;
+        }
+
+        return status.Trim().ToLowerInvariant() switch
+        {
+            "present" or "p" => "P",
+            "absent" or "a" => "A",
+            "leave" or "l" => "L",
+            _ => status.Trim()
+        };
     }
 
     public async Task SavePdfToTemplateAsync(
@@ -1399,10 +1562,9 @@ public class FolderAutoContentService
     private static string ThresholdMarks(decimal totalMarks, decimal percent) =>
         FormatNumber(Math.Round(totalMarks * percent / 100m, 0, MidpointRounding.AwayFromZero));
 
-    private async Task<byte[]?> BuildCourseResultPdfAsync(
+    private async Task<byte[]?> BuildCourseResultDocxAsync(
         int offeredCourseId,
-        int teacherUserId,
-        string subtitle)
+        int teacherUserId)
     {
         var (ok, _, scope) = await _courseResultService.TryResolveScopeAsync(offeredCourseId, teacherUserId);
         if (!ok || scope == null)
@@ -1416,42 +1578,50 @@ public class FolderAutoContentService
             return null;
         }
 
-        var hasLab = grid.Scheme?.HasLab == true;
-        var headers = hasLab
-            ? new[] { "ARID", "Name", "HW", "Mid", "Lab", "Final", "Total", "%", "Grade" }
-            : new[] { "ARID", "Name", "HW", "Mid", "Final", "Total", "%", "Grade" };
+        var scheme = grid.Scheme;
+        var midMax = scheme?.MidMarks ?? 0;
+        var hwMax = scheme?.HomeworkMarks ?? 0;
+        var finalMax = scheme?.FinalMarks ?? 0;
+        var labMax = scheme?.HasLab == true ? scheme.LabMarks : 0;
+        var theoryMax = midMax + hwMax + finalMax;
+        var totalMax = scheme?.TotalMarks ?? (theoryMax + labMax);
 
-        var rows = grid.Students.Select(student =>
-        {
-            var row = new List<string>
-            {
+        var enrolledCount = await _context.StudentOfferedCourses
+            .AsNoTracking()
+            .CountAsync(x => x.OfferedCourseId == offeredCourseId);
+        var absentCount = Math.Max(enrolledCount - grid.Students.Count, 0);
+
+        var students = grid.Students
+            .Select((student, index) => new AwardListWordGenerator.StudentRow(
+                index + 1,
                 student.AridNo,
                 student.FullName,
-                FormatNumber(student.HomeworkMarks),
-                FormatNumber(student.MidMarks)
-            };
-            if (hasLab)
-            {
-                row.Add(FormatNumber(student.LabMarks));
-            }
+                student.MidMarks,
+                student.HomeworkMarks,
+                student.FinalMarks,
+                student.TheoryTotal,
+                student.PracScore,
+                student.GrandTotal,
+                student.InWords,
+                student.Grade,
+                student.QPoint))
+            .ToList();
 
-            row.Add(FormatNumber(student.FinalMarks));
-            row.Add(FormatNumber(student.TotalObtained));
-            row.Add(FormatNumber(student.Percentage));
-            row.Add(student.Grade);
-            return (IReadOnlyList<string>)row;
-        }).ToList();
-
-        return StructuredPdfGenerator.GenerateSections(
-            "Course Result",
-            subtitle,
-            new[]
-            {
-                ("Student results", (IReadOnlyList<string>)headers, (IReadOnlyList<IReadOnlyList<string>>)rows)
-            });
+        return AwardListWordGenerator.Generate(
+            new AwardListWordGenerator.HeaderInfo(
+                grid.CourseCode,
+                grid.CourseTitle,
+                grid.CreditHoursDisplay,
+                grid.TeacherName,
+                grid.SessionTitle,
+                grid.ProgramCode,
+                grid.SectionName),
+            new AwardListWordGenerator.MaxMarks(midMax, hwMax, finalMax, theoryMax, labMax, totalMax),
+            students,
+            absentCount);
     }
 
-    private async Task<byte[]?> BuildOutcomesAssessmentPdfAsync(
+    private async Task<byte[]?> BuildOutcomesAssessmentDocxAsync(
         int offeredCourseId,
         int teacherUserId,
         string subtitle)
@@ -1494,11 +1664,12 @@ public class FolderAutoContentService
         {
             overview = new AssessmentFolderOverviewDto();
         }
-        var sections = new List<(string Heading, IReadOnlyList<string> Headers, IReadOnlyList<IReadOnlyList<string>> Rows)>();
+
+        var sections = new List<StructuredSectionsWordGenerator.Section>();
 
         if (clo.Results.Count > 0)
         {
-            sections.Add((
+            sections.Add(new(
                 "CLO attainment",
                 new[] { "CLO", "Description", "Attainment %" },
                 clo.Results.Select(item => (IReadOnlyList<string>)new[]
@@ -1520,7 +1691,7 @@ public class FolderAutoContentService
                 .ToList();
             if (contributionRows.Count > 0)
             {
-                sections.Add((
+                sections.Add(new(
                     "CLO assessment contributions",
                     new[] { "CLO", "Assessment", "Design %", "Local %", "Weighted" },
                     contributionRows));
@@ -1529,7 +1700,7 @@ public class FolderAutoContentService
 
         if (overview.CloSummaries.Count > 0)
         {
-            sections.Add((
+            sections.Add(new(
                 "Assessment CLO summary",
                 new[] { "CLO", "Description", "Weighted %", "Local %" },
                 overview.CloSummaries.Select(item => (IReadOnlyList<string>)new[]
@@ -1543,7 +1714,7 @@ public class FolderAutoContentService
 
         if (plo.Results.Count > 0)
         {
-            sections.Add((
+            sections.Add(new(
                 "PLO attainment",
                 new[] { "PLO", "Description", "Attainment %" },
                 plo.Results.Select(item => (IReadOnlyList<string>)new[]
@@ -1559,8 +1730,116 @@ public class FolderAutoContentService
             return null;
         }
 
-        return StructuredPdfGenerator.GenerateSections("Outcomes Assessment", subtitle, sections);
+        return StructuredSectionsWordGenerator.Generate("Outcomes Assessment", subtitle, sections);
     }
+
+    private async Task<byte[]?> BuildTechnologyInvolvedDocxAsync(int offeredCourseId, string subtitle)
+    {
+        var oc = await _context.OfferedCourses
+            .AsNoTracking()
+            .Include(x => x.Course)
+            .FirstOrDefaultAsync(x => x.OfferedCourseId == offeredCourseId);
+        if (oc?.Course == null)
+        {
+            return null;
+        }
+
+        var lines = BuildTechnologyLinesForCourse(oc.Course.CourseCode, oc.Course.CourseTitle);
+        if (lines.Count == 0)
+        {
+            return null;
+        }
+
+        return StructuredSectionsWordGenerator.GenerateParagraphDoc(
+            "Technology Involved",
+            subtitle,
+            lines);
+    }
+
+    private static List<string> BuildTechnologyLinesForCourse(string? courseCode, string? courseTitle)
+    {
+        var code = (courseCode ?? string.Empty).Trim();
+        var title = (courseTitle ?? string.Empty).Trim();
+        var subject = string.IsNullOrWhiteSpace(title) ? (string.IsNullOrWhiteSpace(code) ? "this course" : code) : title;
+        var haystack = $"{code} {title}".ToLowerInvariant();
+
+        if (ContainsAny(haystack, "machine learning", "artificial intelligence", " deep learning", "neural", "data mining", "cai-", "ai "))
+        {
+            return
+            [
+                $"For {subject}, students use Python-based ML libraries such as NumPy, Pandas, Scikit-learn, and Jupyter Notebooks for model building and evaluation.",
+                "Experiment tracking and visualization are supported with Matplotlib/Seaborn, while datasets are prepared and cleaned in spreadsheet or notebook workflows.",
+                "Version control (Git) and the institutional LMS are used to submit assignments, share notebooks, and review practical lab work.",
+                "Where available, GPU-enabled lab machines or cloud notebooks may be used for training heavier models and comparing algorithm performance."
+            ];
+        }
+
+        if (ContainsAny(haystack, "network", "cn-", "computer networks", "data communication", "routing"))
+        {
+            return
+            [
+                $"In {subject}, packet analysis and protocol study are carried out with tools such as Wireshark and Cisco Packet Tracer (or equivalent simulators).",
+                "Students configure basic LAN/WAN scenarios, observe TCP/IP behaviour, and document routing and switching outcomes from lab exercises.",
+                "Course materials, labs, and submissions are managed through the LMS, with diagrams prepared in standard office or drawing tools.",
+                "Optional command-line practice may include basic Linux networking utilities for connectivity testing and troubleshooting."
+            ];
+        }
+
+        if (ContainsAny(haystack, "database", "dbms", "sql", "data base"))
+        {
+            return
+            [
+                $"For {subject}, relational database practice uses SQL Server / MySQL (or the lab-standard RDBMS) with query tools for schema design and data manipulation.",
+                "ER diagrams and normalization exercises are prepared in drawing or modelling tools, then implemented as tables, keys, and constraints.",
+                "Students write and test SQL scripts for queries, joins, views, and simple stored procedures as part of assignments and labs.",
+                "Project backups and report files are submitted via the LMS, keeping schema scripts and sample data with each deliverable."
+            ];
+        }
+
+        if (ContainsAny(haystack, "programming", "oop", "java", "c++", "python", "software", "web", "mobile", "android"))
+        {
+            return
+            [
+                $"In {subject}, coding is done in an IDE appropriate to the language stack (e.g. Visual Studio / VS Code / IntelliJ / Android Studio).",
+                "Students compile, debug, and test programs locally, and use Git for source control where team or multi-file work is required.",
+                "Assignment briefs, sample inputs, and solutions are exchanged through the LMS; screenshots or short demos may accompany practical submissions.",
+                "Standard libraries and frameworks taught in the outline are used to implement coursework rather than ad-hoc tools outside the course scope."
+            ];
+        }
+
+        if (ContainsAny(haystack, "physics", "phy-", "chemistry", "electronics", "circuit", "digital logic"))
+        {
+            return
+            [
+                $"For {subject}, laboratory instruments and simulation packages (where provided) are used to collect readings and verify theoretical models.",
+                "Students record observations in lab manuals or spreadsheets and prepare graphs/tables for reports using standard office software.",
+                "Safety procedures and equipment calibration notes from the lab are followed during practical sessions.",
+                "Completed lab reports and supporting data files are uploaded through the LMS for teacher review."
+            ];
+        }
+
+        if (ContainsAny(haystack, "math", "calculus", "algebra", "statistic", "discrete"))
+        {
+            return
+            [
+                $"In {subject}, symbolic and numerical work may use calculators, spreadsheets, or approved math software for problem solving and graphing.",
+                "Students present solutions clearly with steps, plots, and intermediate results in typed or neatly written submissions.",
+                "Practice problem sets and quizzes are managed through the LMS alongside in-class board work.",
+                "Any computational tools used for assignments remain limited to those recommended in the course outline."
+            ];
+        }
+
+        return
+        [
+            $"For {subject}, students use the tools and platforms recommended in the course outline for lectures, labs, and project work.",
+            "Standard productivity software supports notes, diagrams, and report writing; practical work uses the lab environment provided by the department.",
+            "Assignments, samples, and supporting files are submitted through the institutional LMS for evaluation and folder records.",
+            "Where specialized software is required for this subject, it is introduced in class and applied in weekly practical or assignment tasks."
+        ];
+    }
+
+    private static bool ContainsAny(string haystack, params string[] needles) =>
+        needles.Any(needle => haystack.Contains(needle, StringComparison.OrdinalIgnoreCase));
 
     private static string FormatNumber(decimal? value) =>
         value.HasValue ? value.Value.ToString("0.##") : "—";
@@ -1839,10 +2118,15 @@ public class FolderAutoContentService
             SELECT COUNT(*)
             FROM CourseFolderFiles f
             INNER JOIN CourseFolderDirectories d ON d.DirectoryID = f.DirectoryID
-            INNER JOIN CourseFolderTemplateItems t ON t.TemplateItemID = d.TemplateItemID
+            LEFT JOIN CourseFolderTemplateItems t ON t.TemplateItemID = d.TemplateItemID
+            LEFT JOIN CourseFolderDirectories p ON p.DirectoryID = d.ParentDirectoryID
+            LEFT JOIN CourseFolderTemplateItems pt ON pt.TemplateItemID = p.TemplateItemID
             WHERE d.CourseFolderID = @CourseFolderID
-            AND t.TemplateCode = @TemplateCode
-            AND f.FileCategory = @FileCategory;
+            AND f.FileCategory = @FileCategory
+            AND (
+                t.TemplateCode = @TemplateCode
+                OR pt.TemplateCode = @TemplateCode
+            );
         ", connection);
         command.Parameters.AddWithValue("@CourseFolderID", courseFolderId);
         command.Parameters.AddWithValue("@TemplateCode", templateCode);
@@ -1874,13 +2158,14 @@ public class FolderAutoContentService
             SELECT DirectoryID, DirectoryPath
             FROM CourseFolderDirectories
             WHERE CourseFolderID = @CourseFolderID
-            AND TemplateItemID = @TemplateItemID;
+            AND TemplateItemID = @TemplateItemID
+            AND ParentDirectoryID IS NULL;
         ", connection);
         dirCommand.Parameters.AddWithValue("@CourseFolderID", courseFolderId);
         dirCommand.Parameters.AddWithValue("@TemplateItemID", template.TemplateItemId);
 
-        int directoryId;
-        string directoryPath;
+        int parentDirectoryId;
+        string parentDirectoryPath;
         await using (var reader = await dirCommand.ExecuteReaderAsync())
         {
             if (!await reader.ReadAsync())
@@ -1888,9 +2173,17 @@ public class FolderAutoContentService
                 return;
             }
 
-            directoryId = Convert.ToInt32(reader["DirectoryID"]);
-            directoryPath = Convert.ToString(reader["DirectoryPath"]) ?? "";
+            parentDirectoryId = Convert.ToInt32(reader["DirectoryID"]);
+            parentDirectoryPath = Convert.ToString(reader["DirectoryPath"]) ?? "";
         }
+
+        var (directoryId, directoryPath) = await ResolveWritableDirectoryAsync(
+            connection,
+            courseFolderId,
+            parentDirectoryId,
+            parentDirectoryPath,
+            templateCode,
+            fileCategory);
 
         var safeBaseName = SanitizeFileName(fileName);
         var relativeFilePath = $"{directoryPath}/{safeBaseName}";
@@ -1925,6 +2218,72 @@ public class FolderAutoContentService
         await insertCommand.ExecuteNonQueryAsync();
     }
 
+    private async Task<(int DirectoryId, string DirectoryPath)> ResolveWritableDirectoryAsync(
+        SqlConnection connection,
+        int courseFolderId,
+        int parentDirectoryId,
+        string parentDirectoryPath,
+        string templateCode,
+        string fileCategory)
+    {
+        if (!AssessmentFolderLayout.IsAssessmentTemplate(templateCode))
+        {
+            return (parentDirectoryId, parentDirectoryPath);
+        }
+
+        var bucket = AssessmentFolderLayout.ResolveBucket(fileCategory);
+        var findChild = new SqlCommand(@"
+            SELECT DirectoryID, DirectoryPath
+            FROM CourseFolderDirectories
+            WHERE ParentDirectoryID = @ParentDirectoryID
+            AND DirectoryName = @DirectoryName;
+        ", connection);
+        findChild.Parameters.AddWithValue("@ParentDirectoryID", parentDirectoryId);
+        findChild.Parameters.AddWithValue("@DirectoryName", bucket);
+
+        await using (var reader = await findChild.ExecuteReaderAsync())
+        {
+            if (await reader.ReadAsync())
+            {
+                var path = Convert.ToString(reader["DirectoryPath"]) ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(path))
+                {
+                    Directory.CreateDirectory(GetAbsolutePath(path));
+                }
+
+                return (Convert.ToInt32(reader["DirectoryID"]), path);
+            }
+        }
+
+        var relativePath = $"{parentDirectoryPath.TrimEnd('/')}/{bucket}";
+        Directory.CreateDirectory(GetAbsolutePath(relativePath));
+        var insertChild = new SqlCommand(@"
+            INSERT INTO CourseFolderDirectories
+            (
+                CourseFolderID,
+                ParentDirectoryID,
+                TemplateItemID,
+                DirectoryName,
+                DirectoryPath
+            )
+            OUTPUT INSERTED.DirectoryID
+            VALUES
+            (
+                @CourseFolderID,
+                @ParentDirectoryID,
+                NULL,
+                @DirectoryName,
+                @DirectoryPath
+            );
+        ", connection);
+        insertChild.Parameters.AddWithValue("@CourseFolderID", courseFolderId);
+        insertChild.Parameters.AddWithValue("@ParentDirectoryID", parentDirectoryId);
+        insertChild.Parameters.AddWithValue("@DirectoryName", bucket);
+        insertChild.Parameters.AddWithValue("@DirectoryPath", relativePath);
+        var childId = Convert.ToInt32(await insertChild.ExecuteScalarAsync());
+        return (childId, relativePath);
+    }
+
     private async Task UpsertPhysicalPdfAsync(
         int courseFolderId,
         List<TemplateItemInfo> templates,
@@ -1950,14 +2309,15 @@ public class FolderAutoContentService
             SELECT DirectoryID, DirectoryPath
             FROM CourseFolderDirectories
             WHERE CourseFolderID = @CourseFolderID
-            AND TemplateItemID = @TemplateItemID;
+            AND TemplateItemID = @TemplateItemID
+            AND ParentDirectoryID IS NULL;
         ", connection);
 
         dirCommand.Parameters.AddWithValue("@CourseFolderID", courseFolderId);
         dirCommand.Parameters.AddWithValue("@TemplateItemID", template.TemplateItemId);
 
-        int directoryId;
-        string directoryPath;
+        int parentDirectoryId;
+        string parentDirectoryPath;
 
         await using (var reader = await dirCommand.ExecuteReaderAsync())
         {
@@ -1966,24 +2326,36 @@ public class FolderAutoContentService
                 return;
             }
 
-            directoryId = Convert.ToInt32(reader["DirectoryID"]);
-            directoryPath = Convert.ToString(reader["DirectoryPath"]) ?? "";
+            parentDirectoryId = Convert.ToInt32(reader["DirectoryID"]);
+            parentDirectoryPath = Convert.ToString(reader["DirectoryPath"]) ?? "";
         }
 
+        var (directoryId, directoryPath) = await ResolveWritableDirectoryAsync(
+            connection,
+            courseFolderId,
+            parentDirectoryId,
+            parentDirectoryPath,
+            templateCode,
+            fileCategory);
+
         var existingCommand = new SqlCommand(@"
-            SELECT FileID, FilePath
-            FROM CourseFolderFiles
-            WHERE DirectoryID = @DirectoryID
-            AND FileCategory = @FileCategory
+            SELECT f.FileID, f.FilePath
+            FROM CourseFolderFiles f
+            INNER JOIN CourseFolderDirectories d ON d.DirectoryID = f.DirectoryID
+            WHERE f.FileCategory = @FileCategory
             AND (
-                Remarks = @Remarks
-                OR Remarks = @AutoRemark
-                OR Remarks = @PublishedRemark
-                OR Remarks = @FcarRemark
+                f.Remarks = @Remarks
+                OR f.Remarks = @AutoRemark
+                OR f.Remarks = @PublishedRemark
+                OR f.Remarks = @FcarRemark
+            )
+            AND (
+                d.DirectoryID = @ParentDirectoryID
+                OR d.ParentDirectoryID = @ParentDirectoryID
             );
         ", connection);
 
-        existingCommand.Parameters.AddWithValue("@DirectoryID", directoryId);
+        existingCommand.Parameters.AddWithValue("@ParentDirectoryID", parentDirectoryId);
         existingCommand.Parameters.AddWithValue("@FileCategory", fileCategory);
         existingCommand.Parameters.AddWithValue("@Remarks", remarks);
         existingCommand.Parameters.AddWithValue("@AutoRemark", AutoGeneratedRemark);

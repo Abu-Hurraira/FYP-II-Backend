@@ -26,6 +26,8 @@ public class AssessmentsController : ControllerBase
     private readonly TeacherPermissionService _permissionService;
     private readonly ContentSubmissionService _contentSubmissionService;
     private readonly AssessmentFolderSyncService _assessmentFolderSync;
+    private readonly AssessmentSamplePackService _samplePackService;
+    private readonly GraderAccessService _graderAccess;
     private readonly IWebHostEnvironment _environment;
     private readonly string _connectionString;
 
@@ -34,12 +36,16 @@ public class AssessmentsController : ControllerBase
         TeacherPermissionService permissionService,
         ContentSubmissionService contentSubmissionService,
         AssessmentFolderSyncService assessmentFolderSync,
+        AssessmentSamplePackService samplePackService,
+        GraderAccessService graderAccess,
         IWebHostEnvironment environment)
     {
         _context = context;
         _permissionService = permissionService;
         _contentSubmissionService = contentSubmissionService;
         _assessmentFolderSync = assessmentFolderSync;
+        _samplePackService = samplePackService;
+        _graderAccess = graderAccess;
         _environment = environment;
         _connectionString = _context.Database.GetConnectionString()
             ?? throw new InvalidOperationException("Database connection string not found.");
@@ -291,29 +297,93 @@ public class AssessmentsController : ControllerBase
             .ThenBy(a => a.AssessmentId)
             .ToListAsync();
 
-        var items = assessments.Select(a => new AssessmentListItemDto
+        var assessmentIds = assessments.Select(a => a.AssessmentId).ToList();
+
+        var markedAssessmentIds = (await _context.StudentAssessmentMarks
+            .AsNoTracking()
+            .Where(m => assessmentIds.Contains(m.AssessmentId))
+            .Select(m => m.AssessmentId)
+            .Distinct()
+            .ToListAsync())
+            .ToHashSet();
+
+        var files = await _context.AssessmentFiles
+            .AsNoTracking()
+            .Include(f => f.File)
+            .Where(f => assessmentIds.Contains(f.AssessmentId))
+            .ToListAsync();
+
+        var items = assessments.Select(a =>
         {
-            AssessmentId = a.AssessmentId,
-            OfferedCourseId = a.OfferedCourseId,
-            AssessmentTypeId = a.AssessmentTypeId,
-            AssessmentTypeName = type.AssessmentTypeName,
-            AssessmentNo = a.AssessmentNo,
-            Title = a.Title,
-            DueDate = a.DueDate.HasValue ? a.DueDate.Value.ToString("yyyy-MM-dd") : null,
-            TotalMarks = a.TotalMarks,
-            QuestionCount = a.AssessmentQuestions.Count(q => q.ParentQuestionId == null),
-            IsEmpty = !a.AssessmentQuestions.Any(q => q.ParentQuestionId == null),
-            IsSetupComplete = a.IsSetupComplete,
-            IsRequired = a.AssessmentNo != null
-                && a.AssessmentNo <= AssessmentFolderSyncService.GetRequiredTemplateCount(type.AssessmentTypeName, hasLab),
-            CloCodes = a.AssessmentQuestions
-                .SelectMany(q => q.AssessmentQuestionClomappings)
-                .Select(m => m.Clo?.Clocode)
-                .Where(code => !string.IsNullOrWhiteSpace(code))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(code => code)
-                .Cast<string>()
-                .ToList()
+            var hasMarks = markedAssessmentIds.Contains(a.AssessmentId);
+            var aFiles = files.Where(f => f.AssessmentId == a.AssessmentId).ToList();
+            var hasSolution = aFiles.Any(f =>
+                string.Equals(f.FilePurpose, PurposeSolution, StringComparison.OrdinalIgnoreCase)
+                || (f.File?.FileCategory != null && f.File.FileCategory.Contains("Solution", StringComparison.OrdinalIgnoreCase)));
+            var hasSamples = aFiles.Any(f =>
+                string.Equals(f.FilePurpose, PurposeBestSample, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(f.FilePurpose, PurposeAverageSample, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(f.FilePurpose, PurposeWorstSample, StringComparison.OrdinalIgnoreCase)
+                || (f.FilePurpose != null && f.FilePurpose.Contains("Sample", StringComparison.OrdinalIgnoreCase))
+                || (f.File?.FileCategory != null && f.File.FileCategory.Contains("Sample", StringComparison.OrdinalIgnoreCase)));
+
+            var questionCount = a.AssessmentQuestions.Count(q => q.ParentQuestionId == null);
+            var isEmpty = questionCount == 0;
+
+            string status;
+            bool isComplete = false;
+
+            if (isEmpty)
+            {
+                status = "Empty";
+            }
+            else if (!a.IsSetupComplete)
+            {
+                status = "Set up";
+            }
+            else if (!hasMarks)
+            {
+                status = "Ready to enter marks";
+            }
+            else if (!hasSolution || !hasSamples)
+            {
+                status = "Add sample and solutions";
+            }
+            else
+            {
+                status = "Complete";
+                isComplete = true;
+            }
+
+            return new AssessmentListItemDto
+            {
+                AssessmentId = a.AssessmentId,
+                OfferedCourseId = a.OfferedCourseId,
+                AssessmentTypeId = a.AssessmentTypeId,
+                AssessmentTypeName = type.AssessmentTypeName,
+                AssessmentNo = a.AssessmentNo,
+                Title = a.Title,
+                DueDate = a.DueDate.HasValue ? a.DueDate.Value.ToString("yyyy-MM-dd") : null,
+                TotalMarks = a.TotalMarks,
+                QuestionCount = questionCount,
+                IsEmpty = isEmpty,
+                IsSetupComplete = a.IsSetupComplete,
+                IsRequired = a.AssessmentNo != null
+                    && a.AssessmentNo <= AssessmentFolderSyncService.GetRequiredTemplateCount(type.AssessmentTypeName, hasLab),
+                HasMarks = hasMarks,
+                HasSolution = hasSolution,
+                HasSamples = hasSamples,
+                IsComplete = isComplete,
+                Status = status,
+                CloCodes = a.AssessmentQuestions
+                    .SelectMany(q => q.AssessmentQuestionClomappings)
+                    .Select(m => m.Clo?.Clocode)
+                    .Where(code => !string.IsNullOrWhiteSpace(code))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(code => code)
+                    .Cast<string>()
+                    .ToList()
+            };
         }).ToList();
 
         return Ok(items);
@@ -735,31 +805,65 @@ public class AssessmentsController : ControllerBase
         }
 
         var context = await ResolveOfferedCourseContextAsync(assessment.OfferedCourseId);
-        if (context == null || !await CanManageAssessmentsAsync(
-                context,
-                teacherUserId,
-                assessment.AssessmentType.AssessmentTypeName))
+        if (context == null)
         {
             return BadRequest(new { message = "You do not have permission to upload files for this assessment." });
         }
 
-        var typePrefix = GetFileCategoryPrefix(assessment.AssessmentType.AssessmentTypeName);
+        var isSamplePurpose = purpose is PurposeBestSample or PurposeAverageSample or PurposeWorstSample;
+        var typeName = assessment.AssessmentType.AssessmentTypeName;
+        var canTeacherManage = await CanManageAssessmentsAsync(context, teacherUserId, typeName);
+        var canGraderUploadSample = false;
+        if (!canTeacherManage && isSamplePurpose && GraderAccessService.IsGrader(User))
+        {
+            var sampleTaskCode = typeName switch
+            {
+                MidTypeName or FinalTypeName => GraderTaskCodes.ExamSamples,
+                QuizTypeName => GraderTaskCodes.Quiz,
+                _ => GraderTaskCodes.Assignment
+            };
+            canGraderUploadSample = await _graderAccess.CanAccessAsync(
+                User,
+                assessment.OfferedCourseId,
+                sampleTaskCode);
+        }
+
+        if (!canTeacherManage && !canGraderUploadSample)
+        {
+            return BadRequest(new { message = "You do not have permission to upload files for this assessment." });
+        }
+
+        var typePrefix = GetFileCategoryPrefix(typeName);
         var (templateCode, fileCategory) = ResolveFolderTarget(typePrefix, purpose);
+        var bucket = AssessmentFolderLayout.ResolveBucket(typeName);
 
         try
         {
-            var directory = await EnsureTemplateDirectoryAsync(
-                assessment.OfferedCourseId,
-                teacherUserId,
-                templateCode);
+            // Best/Average/Worst stay in private staging until all three exist;
+            // only then a single merged pack is written into submitted Samples.
+            var directory = isSamplePurpose
+                ? await _assessmentFolderSync.EnsureSampleStagingDirectoryAsync(
+                    assessment.OfferedCourseId,
+                    teacherUserId)
+                : await _assessmentFolderSync.EnsureBucketDirectoryAsync(
+                    assessment.OfferedCourseId,
+                    teacherUserId,
+                    templateCode,
+                    bucket);
 
             var absoluteDirectoryPath = GetAbsolutePath(directory.DirectoryPath);
             Directory.CreateDirectory(absoluteDirectoryPath);
 
             var safeOriginalName = SanitizeFileName(file.FileName);
+            var extension = Path.GetExtension(safeOriginalName);
+            if (string.IsNullOrWhiteSpace(extension))
+            {
+                extension = ".pdf";
+            }
 
-            var safeFileName =
-                $"A{assessment.AssessmentNo ?? assessment.AssessmentId}_{purpose.Replace(" ", "")}_{DateTime.Now:yyyyMMddHHmmssfff}_{safeOriginalName}";
+            var assessmentNo = assessment.AssessmentNo ?? assessment.AssessmentId;
+            var purposeSlug = purpose.Replace(" ", "", StringComparison.Ordinal);
+            var safeFileName = SanitizeFileName($"{typePrefix}{assessmentNo}_{purposeSlug}{extension}");
             var relativeFilePath = $"{directory.DirectoryPath}/{safeFileName}";
             var absoluteFilePath = GetAbsolutePath(relativeFilePath);
 
@@ -772,6 +876,42 @@ public class AssessmentsController : ControllerBase
             await using (var connection = new SqlConnection(_connectionString))
             {
                 await connection.OpenAsync();
+
+                // Replace any prior physical file for this purpose (staging or bucket).
+                if (isSamplePurpose)
+                {
+                    var priorFiles = new SqlCommand(@"
+                        SELECT f.FileID, f.FilePath
+                        FROM CourseFolderFiles f
+                        INNER JOIN AssessmentFiles af ON af.FileID = f.FileID
+                        WHERE af.AssessmentID = @AssessmentID
+                          AND af.FilePurpose = @FilePurpose;
+                    ", connection);
+                    priorFiles.Parameters.AddWithValue("@AssessmentID", assessmentId);
+                    priorFiles.Parameters.AddWithValue("@FilePurpose", purpose);
+
+                    var prior = new List<(int FileId, string Path)>();
+                    await using (var priorReader = await priorFiles.ExecuteReaderAsync())
+                    {
+                        while (await priorReader.ReadAsync())
+                        {
+                            prior.Add((
+                                Convert.ToInt32(priorReader["FileID"]),
+                                Convert.ToString(priorReader["FilePath"]) ?? string.Empty));
+                        }
+                    }
+
+                    foreach (var item in prior)
+                    {
+                        FolderStoragePath.DeleteExistingFiles(_environment, item.Path);
+                        var deleteLinks = new SqlCommand(@"
+                            DELETE FROM AssessmentFiles WHERE FileID = @FileID;
+                            DELETE FROM CourseFolderFiles WHERE FileID = @FileID;
+                        ", connection);
+                        deleteLinks.Parameters.AddWithValue("@FileID", item.FileId);
+                        await deleteLinks.ExecuteNonQueryAsync();
+                    }
+                }
 
                 var insertFile = new SqlCommand(@"
                     INSERT INTO CourseFolderFiles
@@ -802,7 +942,7 @@ public class AssessmentsController : ControllerBase
                 insertFile.Parameters.AddWithValue("@FileCategory", fileCategory);
                 insertFile.Parameters.AddWithValue(
                     "@Remarks",
-                    $"AssessmentID={assessmentId};Purpose={purpose}");
+                    $"AssessmentID={assessmentId};Purpose={purpose};Staging=1");
 
                 fileId = Convert.ToInt32(await insertFile.ExecuteScalarAsync());
             }
@@ -825,6 +965,31 @@ public class AssessmentsController : ControllerBase
 
             await _context.SaveChangesAsync();
 
+            var packNote = string.Empty;
+            if (isSamplePurpose)
+            {
+                try
+                {
+                    await _samplePackService.TryPublishCombinedSamplesAsync(assessmentId, teacherUserId);
+                    var allThree = await _context.AssessmentFiles
+                        .AsNoTracking()
+                        .Where(af => af.AssessmentId == assessmentId
+                            && (af.FilePurpose == PurposeBestSample
+                                || af.FilePurpose == PurposeAverageSample
+                                || af.FilePurpose == PurposeWorstSample))
+                        .Select(af => af.FilePurpose)
+                        .Distinct()
+                        .CountAsync();
+                    packNote = allThree >= 3
+                        ? " All three samples ready — combined PDF/DOC saved to submitted Samples folder."
+                        : $" Sample stored privately ({allThree}/3). It will appear in Samples only after Best, Average, and Worst are all uploaded.";
+                }
+                catch
+                {
+                    packNote = " Sample stored privately. Combined pack will appear in Samples after all three uploads.";
+                }
+            }
+
             var detailResult = await GetAssessment(assessmentId, teacherUserId);
             if (detailResult.Result is not OkObjectResult ok || ok.Value is not AssessmentDetailDto detail)
             {
@@ -833,7 +998,9 @@ public class AssessmentsController : ControllerBase
 
             return Ok(new AssessmentFileUploadResultDto
             {
-                Message = $"{purpose} uploaded to master folder ({templateCode} — {fileCategory}).",
+                Message = isSamplePurpose
+                    ? $"{purpose} uploaded.{packNote}"
+                    : $"{purpose} uploaded to master folder ({templateCode} — {fileCategory}).{packNote}",
                 Assessment = detail
             });
         }
@@ -1139,10 +1306,23 @@ public class AssessmentsController : ControllerBase
             dueDate = parsedDueDate;
         }
 
-        var rootMarks = assessment.AssessmentQuestions
-            .Where(q => q.ParentQuestionId == null)
+        var parentIdsWithChildren = assessment.AssessmentQuestions
+            .Where(q => q.ParentQuestionId != null)
+            .Select(q => q.ParentQuestionId!.Value)
+            .Distinct()
+            .ToHashSet();
+
+        var existingPaperMarks = assessment.AssessmentQuestions
+            .Where(q => !parentIdsWithChildren.Contains(q.QuestionId))
             .Sum(q => q.Marks ?? 0);
-        // Assessment TotalMarks is the course weight; question marks are a separate paper scale.
+
+        if (existingPaperMarks > dto.TotalMarks)
+        {
+            return BadRequest(new
+            {
+                message = $"Total marks cannot be less than the existing question marks ({existingPaperMarks:0.##})."
+            });
+        }
 
         assessment.Title = title;
         assessment.DueDate = dueDate;
@@ -1223,87 +1403,12 @@ public class AssessmentsController : ControllerBase
             return BadRequest(new { message = "You do not have permission to complete setup for this assessment." });
         }
 
-        if (assessment.IsSetupComplete)
-        {
-            await _assessmentFolderSync.SyncQuestionPdfAsync(assessmentId, dto.TeacherUserId);
-            return await GetAssessment(assessmentId, dto.TeacherUserId);
-        }
-
-        if (assessment.TotalMarks is null or <= 0)
-        {
-            return BadRequest(new { message = "Set total marks before completing setup." });
-        }
-
         var isExamType =
             string.Equals(typeName, MidTypeName, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(typeName, FinalTypeName, StringComparison.OrdinalIgnoreCase);
 
-        if (!isExamType)
-        {
-            if (string.IsNullOrWhiteSpace(assessment.Title) ||
-                assessment.Title.StartsWith("Untitled", StringComparison.OrdinalIgnoreCase) ||
-                assessment.Title.StartsWith("New ", StringComparison.OrdinalIgnoreCase))
-            {
-                return BadRequest(new { message = "Set a proper title before completing setup." });
-            }
-
-            if (assessment.DueDate == null)
-            {
-                return BadRequest(new { message = "Set a due date before completing setup." });
-            }
-        }
-
-        var questions = assessment.AssessmentQuestions.ToList();
-        var parentIdsWithChildren = questions
-            .Where(q => q.ParentQuestionId != null)
-            .Select(q => q.ParentQuestionId!.Value)
-            .ToHashSet();
-        var gradeable = questions
-            .Where(q => !parentIdsWithChildren.Contains(q.QuestionId))
-            .ToList();
-
-        if (gradeable.Count == 0)
-        {
-            return BadRequest(new { message = "Add at least one question with marks before completing setup." });
-        }
-
-        if (gradeable.Any(q => q.Marks is null or <= 0))
-        {
-            return BadRequest(new { message = "Every gradeable question/part must have marks greater than 0." });
-        }
-
-        var roots = questions.Where(q => q.ParentQuestionId == null).ToList();
-
-        // CLO on every gradeable leaf (simple question or part). Stems with parts are not graded.
-        foreach (var leaf in gradeable)
-        {
-            if (!leaf.AssessmentQuestionClomappings.Any())
-            {
-                return BadRequest(new
-                {
-                    message =
-                        $"Map at least one CLO on {leaf.QuestionNo} before completing setup."
-                });
-            }
-        }
-
-        var paperMarks = gradeable.Sum(q => q.Marks ?? 0);
-        if (paperMarks <= 0)
-        {
-            return BadRequest(new { message = "Question marks must be greater than 0 before completing setup." });
-        }
-
-        // Keep stem marks in sync with parts (display / paper weight of the compound question).
-        foreach (var parent in questions.Where(q => parentIdsWithChildren.Contains(q.QuestionId)))
-        {
-            var partSum = questions
-                .Where(q => q.ParentQuestionId == parent.QuestionId)
-                .Sum(q => q.Marks ?? 0);
-            parent.Marks = partSum;
-        }
-
         // Every CLO with a design share for this assessment type must have 100% local coverage
-        // (Mid, Final, Assignment, Quiz — same rule).
+        // across this course offering (Mid, Final, Assignment, Quiz — same rule).
         var designShares = await GetDesignSharesByCloAsync(
             context.ProgramCourseId,
             context.SessionId,
@@ -1321,7 +1426,8 @@ public class AssessmentsController : ControllerBase
         var usedByClo = await _context.AssessmentQuestionClomappings
             .AsNoTracking()
             .Where(m =>
-                m.Question.AssessmentId == assessmentId &&
+                m.Question.Assessment.OfferedCourseId == assessment.OfferedCourseId &&
+                m.Question.Assessment.AssessmentTypeId == assessment.AssessmentTypeId &&
                 m.Percentage != null &&
                 m.Percentage > 0)
             .GroupBy(m => m.Cloid)
@@ -1357,10 +1463,124 @@ public class AssessmentsController : ControllerBase
             }
         }
 
-        assessment.IsSetupComplete = true;
-        assessment.SetupCompletedAt = DateTime.Now;
+        // When all CLO requirements are fulfilled for this assessment type,
+        // complete setup for ALL configured assessments of this type in the course offering.
+        var allAssessmentsOfType = await _context.Assessments
+            .Include(a => a.AssessmentQuestions)
+                .ThenInclude(q => q.AssessmentQuestionClomappings)
+            .Where(a => a.OfferedCourseId == assessment.OfferedCourseId &&
+                        a.AssessmentTypeId == assessment.AssessmentTypeId)
+            .OrderBy(a => a.AssessmentNo ?? 0)
+            .ThenBy(a => a.AssessmentId)
+            .ToListAsync();
+
+        // Ensure the clicked assessment has questions
+        if (!assessment.AssessmentQuestions.Any(q => q.ParentQuestionId == null))
+        {
+            return BadRequest(new { message = "Add at least one question with marks before completing setup." });
+        }
+
+        var assessmentsToComplete = new List<Assessment>();
+
+        foreach (var candidate in allAssessmentsOfType)
+        {
+            var questions = candidate.AssessmentQuestions.ToList();
+            if (questions.Count == 0)
+            {
+                // Unconfigured / extra empty slot — leave as empty
+                continue;
+            }
+
+            var titleStr = !string.IsNullOrWhiteSpace(candidate.Title) ? candidate.Title : $"{typeName} {candidate.AssessmentNo}";
+
+            if (candidate.TotalMarks is null or <= 0)
+            {
+                return BadRequest(new { message = $"Set total marks for {titleStr} before completing setup." });
+            }
+
+            if (!isExamType)
+            {
+                if (string.IsNullOrWhiteSpace(candidate.Title) ||
+                    candidate.Title.StartsWith("Untitled", StringComparison.OrdinalIgnoreCase) ||
+                    candidate.Title.StartsWith("New ", StringComparison.OrdinalIgnoreCase))
+                {
+                    return BadRequest(new { message = $"Set a proper title for {titleStr} before completing setup." });
+                }
+
+                if (candidate.DueDate == null)
+                {
+                    return BadRequest(new { message = $"Set a due date for {titleStr} before completing setup." });
+                }
+            }
+
+            var parentIdsWithChildren = questions
+                .Where(q => q.ParentQuestionId != null)
+                .Select(q => q.ParentQuestionId!.Value)
+                .ToHashSet();
+            var gradeable = questions
+                .Where(q => !parentIdsWithChildren.Contains(q.QuestionId))
+                .ToList();
+
+            if (gradeable.Count == 0)
+            {
+                return BadRequest(new { message = $"Add at least one gradeable question with marks to {titleStr} before completing setup." });
+            }
+
+            if (gradeable.Any(q => q.Marks is null or <= 0))
+            {
+                return BadRequest(new { message = $"Every gradeable question/part in {titleStr} must have marks greater than 0." });
+            }
+
+            foreach (var leaf in gradeable)
+            {
+                if (!leaf.AssessmentQuestionClomappings.Any())
+                {
+                    return BadRequest(new
+                    {
+                        message = $"Map at least one CLO on {leaf.QuestionNo} in {titleStr} before completing setup."
+                    });
+                }
+            }
+
+            var paperMarks = gradeable.Sum(q => q.Marks ?? 0);
+            if (paperMarks <= 0)
+            {
+                return BadRequest(new { message = $"Question marks in {titleStr} must be greater than 0 before completing setup." });
+            }
+
+            if (candidate.TotalMarks != null && paperMarks > candidate.TotalMarks.Value)
+            {
+                return BadRequest(new
+                {
+                    message = $"Total question marks ({paperMarks:0.##}) exceed total marks ({candidate.TotalMarks.Value:0.##}) for {titleStr}."
+                });
+            }
+
+            // Keep stem marks in sync with parts (display / paper weight of the compound question).
+            foreach (var parent in questions.Where(q => parentIdsWithChildren.Contains(q.QuestionId)))
+            {
+                var partSum = questions
+                    .Where(q => q.ParentQuestionId == parent.QuestionId)
+                    .Sum(q => q.Marks ?? 0);
+                parent.Marks = partSum;
+            }
+
+            candidate.IsSetupComplete = true;
+            candidate.SetupCompletedAt ??= DateTime.Now;
+            assessmentsToComplete.Add(candidate);
+        }
+
+        if (assessmentsToComplete.Count == 0)
+        {
+            return BadRequest(new { message = "Add at least one question with marks before completing setup." });
+        }
+
         await _context.SaveChangesAsync();
-        await _assessmentFolderSync.SyncQuestionPdfAsync(assessmentId, dto.TeacherUserId);
+
+        foreach (var item in assessmentsToComplete)
+        {
+            await _assessmentFolderSync.SyncQuestionPdfAsync(item.AssessmentId, dto.TeacherUserId);
+        }
 
         return await GetAssessment(assessmentId, dto.TeacherUserId);
     }
@@ -1468,6 +1688,15 @@ public class AssessmentsController : ControllerBase
             }
 
             normalizedByQuestion[question.QuestionNo.Trim()] = cloMappings;
+        }
+
+        var questionMarksSum = questions.Sum(q => q.Marks ?? 0);
+        if (questionMarksSum > dto.TotalMarks.Value)
+        {
+            return BadRequest(new
+            {
+                message = $"Total question marks ({questionMarksSum:0.##}) cannot exceed assessment total marks ({dto.TotalMarks.Value:0.##})."
+            });
         }
 
         var duplicateQuestionNos = questions
@@ -1786,22 +2015,44 @@ public class AssessmentsController : ControllerBase
             return "Marks must be greater than 0.";
         }
 
-        // Roots and parts use a free paper scale — not capped by assessment TotalMarks
-        // or by a parent marks budget. Parent marks become the sum of parts.
-        if (parentQuestionId == null)
+        if (assessment.TotalMarks is null or <= 0)
         {
-            if (assessment.TotalMarks is null or <= 0)
-            {
-                return "Set the assessment total marks before adding questions.";
-            }
-
-            return null;
+            return "Set the assessment total marks before adding questions.";
         }
 
-        var parent = assessment.AssessmentQuestions.FirstOrDefault(q => q.QuestionId == parentQuestionId.Value);
-        if (parent == null)
+        if (parentQuestionId != null)
         {
-            return "Parent question was not found.";
+            var parent = assessment.AssessmentQuestions.FirstOrDefault(q => q.QuestionId == parentQuestionId.Value);
+            if (parent == null)
+            {
+                return "Parent question was not found.";
+            }
+        }
+
+        // Parent questions with children are stems (not graded directly).
+        var parentIdsWithChildren = assessment.AssessmentQuestions
+            .Where(q => q.ParentQuestionId != null)
+            .Select(q => q.ParentQuestionId!.Value)
+            .Distinct()
+            .ToHashSet();
+
+        if (parentQuestionId != null)
+        {
+            parentIdsWithChildren.Add(parentQuestionId.Value);
+        }
+
+        var gradeable = assessment.AssessmentQuestions
+            .Where(q => !parentIdsWithChildren.Contains(q.QuestionId) && (excludeQuestionId == null || q.QuestionId != excludeQuestionId.Value))
+            .ToList();
+
+        var otherMarks = gradeable.Sum(q => q.Marks ?? 0);
+        var totalProposed = otherMarks + proposedMarks;
+        var limit = assessment.TotalMarks.Value;
+
+        if (totalProposed > limit)
+        {
+            var remaining = Math.Max(0, limit - otherMarks);
+            return $"Question marks ({totalProposed:0.##}) would exceed assessment total marks ({limit:0.##}). Remaining marks available: {remaining:0.##}.";
         }
 
         return null;
@@ -1923,6 +2174,36 @@ public class AssessmentsController : ControllerBase
         var average = MapFile(PurposeAverageSample);
         var worst = MapFile(PurposeWorstSample);
 
+        var hasSolution = solution != null;
+        var hasSamples = best != null || average != null || worst != null;
+        var hasMarks = _context.StudentAssessmentMarks.Any(m => m.AssessmentId == assessment.AssessmentId);
+        var isEmpty = roots.Count == 0;
+
+        string status;
+        bool isComplete = false;
+
+        if (isEmpty)
+        {
+            status = "Empty";
+        }
+        else if (!assessment.IsSetupComplete)
+        {
+            status = "Set up";
+        }
+        else if (!hasMarks)
+        {
+            status = "Ready to enter marks";
+        }
+        else if (!hasSolution || !hasSamples)
+        {
+            status = "Add sample and solutions";
+        }
+        else
+        {
+            status = "Complete";
+            isComplete = true;
+        }
+
         return new AssessmentDetailDto
         {
             AssessmentId = assessment.AssessmentId,
@@ -1934,12 +2215,17 @@ public class AssessmentsController : ControllerBase
             DueDate = assessment.DueDate?.ToString("yyyy-MM-dd"),
             TotalMarks = assessment.TotalMarks,
             QuestionCount = roots.Count,
-            IsEmpty = roots.Count == 0,
+            IsEmpty = isEmpty,
             IsSetupComplete = assessment.IsSetupComplete,
             IsRequired = AssessmentFolderSyncService.IsRequiredTemplate(
                 assessment.AssessmentType?.AssessmentTypeName ?? string.Empty,
                 assessment.AssessmentNo,
                 hasLab),
+            HasMarks = hasMarks,
+            HasSolution = hasSolution,
+            HasSamples = hasSamples,
+            IsComplete = isComplete,
+            Status = status,
             CloCodes = byId.Values
                 .SelectMany(q => q.CloCodes)
                 .Where(code => !string.IsNullOrWhiteSpace(code))
@@ -2715,6 +3001,30 @@ public class AssessmentsController : ControllerBase
         if (context.TeacherUserId == teacherUserId)
         {
             return true;
+        }
+
+        if (GraderAccessService.IsGrader(User))
+        {
+            var graderId = GraderAccessService.GetUserId(User);
+            if (graderId.HasValue
+                && await _graderAccess.CanActAsTeacherAsync(graderId.Value, teacherUserId)
+                && teacherUserId == context.TeacherUserId)
+            {
+                return true;
+            }
+
+            // Grader viewing an allocated teacher's course (teacherUserId on query = teacher).
+            if (graderId.HasValue
+                && await _context.GraderAllocations.AsNoTracking().AnyAsync(g =>
+                    g.GraderUserId == graderId.Value && g.TeacherUserId == context.TeacherUserId))
+            {
+                return await _graderAccess.CanAccessAsync(graderId.Value, context.OfferedCourseId, GraderTaskCodes.ExamSamples)
+                    || await _graderAccess.CanAccessAsync(graderId.Value, context.OfferedCourseId, GraderTaskCodes.ExamMarks)
+                    || await _graderAccess.CanAccessAsync(graderId.Value, context.OfferedCourseId, GraderTaskCodes.AssignmentMarks)
+                    || await _graderAccess.CanAccessAsync(graderId.Value, context.OfferedCourseId, GraderTaskCodes.QuizMarks)
+                    || await _graderAccess.CanAccessAsync(graderId.Value, context.OfferedCourseId, GraderTaskCodes.Assignment)
+                    || await _graderAccess.CanAccessAsync(graderId.Value, context.OfferedCourseId, GraderTaskCodes.Quiz);
+            }
         }
 
         var flags = await _permissionService.GetTeacherFlagsAsync(teacherUserId, context.ProgramCourseId);

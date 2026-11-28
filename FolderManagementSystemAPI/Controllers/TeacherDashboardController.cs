@@ -1,4 +1,4 @@
-﻿using FolderManagementSystemAPI.DTOs;
+using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using FolderManagementSystemAPI.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -14,15 +14,18 @@ public class TeacherDashboardController : ControllerBase
     private readonly FolderManagementDbContext _context;
     private readonly string _connectionString;
     private readonly TeacherPermissionService _permissionService;
+    private readonly AssessmentFolderSyncService _assessmentFolderSync;
 
     // Constructor
     // Initializes database context and extracts connection string for SQL operations
     public TeacherDashboardController(
         FolderManagementDbContext context,
-        TeacherPermissionService permissionService)
+        TeacherPermissionService permissionService,
+        AssessmentFolderSyncService assessmentFolderSync)
     {
         _context = context;
         _permissionService = permissionService;
+        _assessmentFolderSync = assessmentFolderSync;
         _connectionString = _context.Database.GetConnectionString()
             ?? throw new InvalidOperationException("Database connection string not found.");
     }
@@ -30,7 +33,9 @@ public class TeacherDashboardController : ControllerBase
     // Courses
     // Retrieves all courses assigned to a specific teacher along with progress information
     [HttpGet("{teacherUserId:int}/courses")]
-    public async Task<ActionResult<IEnumerable<TeacherCourseCardDto>>> GetTeacherCourses(int teacherUserId)
+    public async Task<ActionResult<IEnumerable<TeacherCourseCardDto>>> GetTeacherCourses(
+        int teacherUserId,
+        [FromQuery(Name = "programId")] int? filterProgramId = null)
     {
         // Check if teacher exists in database
         var teacherExists = await _context.Users.AnyAsync(u => u.UserId == teacherUserId);
@@ -48,6 +53,9 @@ public class TeacherDashboardController : ControllerBase
                     .ThenInclude(sess => sess.Program)
             .Include(oc => oc.TeacherUser)
             .Where(oc => oc.TeacherUserId == teacherUserId)
+            // Program isolation: Program -> Session -> Section -> OfferedCourse
+            .Where(oc => !filterProgramId.HasValue || filterProgramId.Value <= 0
+                || oc.Section.Session.ProgramId == filterProgramId.Value)
             .OrderBy(oc => oc.Course.CourseTitle)
             .ThenBy(oc => oc.Section.SectionName)
             .ToListAsync();
@@ -58,12 +66,23 @@ public class TeacherDashboardController : ControllerBase
         foreach (var oc in offeredCourses)
         {
             var programId = oc.Section.Session.ProgramId;
+            var sessionId = oc.Section.SessionId;
 
             // Ensure mapping exists between program and course
             var programCourseId = await EnsureProgramCourseAsync(programId, oc.CourseId);
 
+            // Check if this specific offered course has permission to upload weekly content
+            var canUpload = await _permissionService.HasPermissionForOfferedCourseAsync(
+                teacherUserId,
+                oc.OfferedCourseId,
+                TeacherPermissionTypes.UploadWeeklyContent);
+
             // Calculate weekly progress for course
-            var progress = await GetWeeklyProgressAsync(oc.OfferedCourseId, programCourseId);
+            var progress = await GetWeeklyProgressAsync(
+                oc.OfferedCourseId,
+                programCourseId,
+                sessionId,
+                canUpload);
 
             // Build response DTO
             result.Add(new TeacherCourseCardDto
@@ -85,6 +104,30 @@ public class TeacherDashboardController : ControllerBase
         }
 
         return Ok(result);
+    }
+
+    // Programs
+    // Programs this teacher is assigned to (has at least one offered course in), for the program switcher
+    [HttpGet("{teacherUserId:int}/programs")]
+    public async Task<IActionResult> GetTeacherPrograms(int teacherUserId)
+    {
+        var teacherExists = await _context.Users.AnyAsync(u => u.UserId == teacherUserId);
+
+        if (!teacherExists)
+        {
+            return NotFound(new { message = "Teacher not found." });
+        }
+
+        var programs = await (
+            from oc in _context.OfferedCourses.AsNoTracking()
+            join section in _context.Sections.AsNoTracking() on oc.SectionId equals section.SectionId
+            join session in _context.AcademicSessions.AsNoTracking() on section.SessionId equals session.SessionId
+            join program in _context.AcademicPrograms.AsNoTracking() on session.ProgramId equals program.ProgramId
+            where oc.TeacherUserId == teacherUserId
+            select new { program.ProgramId, program.ProgramName, program.ProgramCode }
+        ).Distinct().ToListAsync();
+
+        return Ok(programs.OrderBy(p => p.ProgramName).ToList());
     }
 
     // CourseMenu
@@ -113,10 +156,36 @@ public class TeacherDashboardController : ControllerBase
         // Ensure program-course mapping exists
         var programCourseId = await EnsureProgramCourseAsync(programId, oc.CourseId);
 
-        // Return course menu details
-        var permissions = await _permissionService.GetTeacherFlagsAsync(
+        // Return course menu details scoped to this offered course
+        var permissions = await _permissionService.GetTeacherFlagsForOfferedCourseAsync(
             effectiveTeacherUserId,
-            programCourseId);
+            offeredCourseId);
+
+        var assessmentProgress = await _assessmentFolderSync.GetAssessmentTypeProgressAsync(oc.OfferedCourseId);
+
+        var clos = await _context.Clos
+            .AsNoTracking()
+            .Where(c => c.ProgramCourseId == programCourseId && c.SessionId == oc.Section.SessionId)
+            .ToListAsync();
+
+        var totalClos = clos.Count;
+        var approvedClos = clos.Count(c => string.Equals(c.ContentStatus, "Approved", StringComparison.OrdinalIgnoreCase));
+
+        var cloProgress = new CloProgressDto
+        {
+            TotalCount = totalClos,
+            ApprovedCount = approvedClos,
+            CompletedCount = approvedClos,
+            Badge = totalClos.ToString(),
+            IsComplete = totalClos > 0 && approvedClos >= totalClos
+        };
+
+        assessmentProgress.Add(new AssessmentTypeProgressDto
+        {
+            TypeName = "CLO",
+            CompletedCount = approvedClos,
+            TotalCount = totalClos
+        });
 
         return Ok(new TeacherCourseMenuDto
         {
@@ -127,7 +196,9 @@ public class TeacherDashboardController : ControllerBase
             CourseCode = oc.Course.CourseCode,
             SectionName = oc.Section.SectionName,
             TeacherName = oc.TeacherUser.FullName,
-            Permissions = permissions
+            Permissions = permissions,
+            AssessmentProgress = assessmentProgress,
+            CloProgress = cloProgress
         });
     }
 
@@ -173,23 +244,35 @@ public class TeacherDashboardController : ControllerBase
     // Calculates weekly topic completion progress for a course
     private async Task<(bool HasContent, decimal Percentage)> GetWeeklyProgressAsync(
         int offeredCourseId,
-        int programCourseId)
+        int programCourseId,
+        int sessionId,
+        bool canUpload)
     {
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
 
+        var visibleStatuses = canUpload
+            ? new[] { ContentStatuses.Draft, ContentStatuses.PendingReview, ContentStatuses.Approved, ContentStatuses.Rejected }
+            : new[] { ContentStatuses.Approved };
+
+        var statusParams = string.Join(", ", visibleStatuses.Select((_, i) => $"@Status{i}"));
+
         // Query to calculate leaf topics and completed topics
-        var command = new SqlCommand(@"
+        var sql = $@"
             ;WITH LeafTopics AS
             (
                 SELECT t.TopicID
                 FROM CourseTopics t
                 WHERE t.ProgramCourseID = @ProgramCourseID
+                AND t.SessionID = @SessionID
+                AND (t.ContentStatus IN ({statusParams}) {(canUpload ? "OR t.ContentStatus IS NULL" : "")})
                 AND NOT EXISTS
                 (
                     SELECT 1
                     FROM CourseTopics child
                     WHERE child.ParentTopicID = t.TopicID
+                    AND child.SessionID = t.SessionID
+                    AND (child.ContentStatus IN ({statusParams}) {(canUpload ? "OR child.ContentStatus IS NULL" : "")})
                 )
             )
             SELECT
@@ -199,10 +282,17 @@ public class TeacherDashboardController : ControllerBase
             LEFT JOIN OfferedCourseTopicProgress p
                 ON p.TopicID = lt.TopicID
                 AND p.OfferedCourseID = @OfferedCourseID;
-        ", connection);
+        ";
 
+        var command = new SqlCommand(sql, connection);
         command.Parameters.AddWithValue("@ProgramCourseID", programCourseId);
+        command.Parameters.AddWithValue("@SessionID", sessionId);
         command.Parameters.AddWithValue("@OfferedCourseID", offeredCourseId);
+
+        for (var i = 0; i < visibleStatuses.Length; i++)
+        {
+            command.Parameters.AddWithValue($"@Status{i}", visibleStatuses[i]);
+        }
 
         await using var reader = await command.ExecuteReaderAsync();
 

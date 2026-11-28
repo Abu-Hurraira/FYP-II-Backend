@@ -75,7 +75,7 @@ public class HodFolderController : ControllerBase
     }
 
     [HttpGet("submitted/{offeredCourseId:int}/folders/{directoryId:int}/files")]
-    public async Task<ActionResult<IEnumerable<CourseFolderFileDto>>> GetSubmittedFolderFiles(
+    public async Task<ActionResult<CourseFolderContentsDto>> GetSubmittedFolderFiles(
         int offeredCourseId,
         int directoryId)
     {
@@ -93,7 +93,7 @@ public class HodFolderController : ControllerBase
             return NotFound(new { message = "Folder not found in this submission." });
         }
 
-        return Ok(await GetFolderFilesAsync(directoryId));
+        return Ok(await GetFolderContentsAsync(directoryId));
     }
 
     [HttpPost("submitted/{offeredCourseId:int}/approve")]
@@ -504,6 +504,127 @@ public class HodFolderController : ControllerBase
         return Convert.ToInt32(await command.ExecuteScalarAsync()) > 0;
     }
 
+    private async Task<CourseFolderContentsDto> GetFolderContentsAsync(int directoryId)
+    {
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+
+        var metaCommand = new SqlCommand(@"
+            SELECT
+                d.DirectoryID,
+                d.DirectoryName,
+                d.ParentDirectoryID,
+                COALESCE(t.TemplateCode, pt.TemplateCode) AS TemplateCode,
+                COALESCE(d.TemplateItemID, p.TemplateItemID) AS TemplateItemID
+            FROM CourseFolderDirectories d
+            LEFT JOIN CourseFolderTemplateItems t ON t.TemplateItemID = d.TemplateItemID
+            LEFT JOIN CourseFolderDirectories p ON p.DirectoryID = d.ParentDirectoryID
+            LEFT JOIN CourseFolderTemplateItems pt ON pt.TemplateItemID = p.TemplateItemID
+            WHERE d.DirectoryID = @DirectoryID;
+        ", connection);
+        metaCommand.Parameters.AddWithValue("@DirectoryID", directoryId);
+
+        string directoryName = "";
+        string templateCode = "";
+        int templateItemId = 0;
+        int? parentDirectoryId = null;
+
+        await using (var reader = await metaCommand.ExecuteReaderAsync())
+        {
+            if (!await reader.ReadAsync())
+            {
+                return new CourseFolderContentsDto { DirectoryId = directoryId };
+            }
+
+            directoryName = Convert.ToString(reader["DirectoryName"]) ?? "";
+            templateCode = Convert.ToString(reader["TemplateCode"]) ?? "";
+            templateItemId = reader["TemplateItemID"] == DBNull.Value
+                ? 0
+                : Convert.ToInt32(reader["TemplateItemID"]);
+            parentDirectoryId = reader["ParentDirectoryID"] == DBNull.Value
+                ? null
+                : Convert.ToInt32(reader["ParentDirectoryID"]);
+        }
+
+        var folders = new List<CourseFolderItemDto>();
+        if (AssessmentFolderLayout.IsAssessmentTemplate(templateCode) && parentDirectoryId == null)
+        {
+            var childCommand = new SqlCommand(@"
+                SELECT
+                    d.DirectoryID,
+                    d.DirectoryName,
+                    d.DirectoryPath,
+                    COUNT(CASE
+                        WHEN f.FileID IS NULL THEN NULL
+                        WHEN f.FileCategory LIKE '% Best Sample'
+                          OR f.FileCategory LIKE '% Average Sample'
+                          OR f.FileCategory LIKE '% Worst Sample'
+                        THEN NULL
+                        ELSE f.FileID
+                    END) AS FileCount
+                FROM CourseFolderDirectories d
+                LEFT JOIN CourseFolderFiles f ON f.DirectoryID = d.DirectoryID
+                WHERE d.ParentDirectoryID = @ParentDirectoryID
+                  AND d.DirectoryName <> @StagingName
+                GROUP BY d.DirectoryID, d.DirectoryName, d.DirectoryPath
+                ORDER BY
+                    CASE d.DirectoryName
+                        WHEN 'Exams' THEN 1
+                        WHEN 'Projects &Assignment' THEN 2
+                        WHEN 'Quizes' THEN 3
+                        ELSE 9
+                    END,
+                    d.DirectoryName;
+            ", connection);
+            childCommand.Parameters.AddWithValue("@ParentDirectoryID", directoryId);
+            childCommand.Parameters.AddWithValue(
+                "@StagingName",
+                AssessmentFolderLayout.SampleStagingFolderName);
+
+            await using var childReader = await childCommand.ExecuteReaderAsync();
+            var sort = 1;
+            while (await childReader.ReadAsync())
+            {
+                var name = Convert.ToString(childReader["DirectoryName"]) ?? "";
+                if (name.StartsWith('_'))
+                {
+                    continue;
+                }
+
+                folders.Add(new CourseFolderItemDto
+                {
+                    DirectoryId = Convert.ToInt32(childReader["DirectoryID"]),
+                    TemplateItemId = templateItemId,
+                    TemplateCode = templateCode,
+                    FolderItemName = name,
+                    DirectoryName = name,
+                    DirectoryPath = Convert.ToString(childReader["DirectoryPath"]) ?? "",
+                    SortOrder = sort++,
+                    FileCount = Convert.ToInt32(childReader["FileCount"]),
+                    CanUpload = false,
+                    UploadedFileCount = Convert.ToInt32(childReader["FileCount"])
+                });
+            }
+        }
+
+        var files = await GetFolderFilesAsync(directoryId);
+        if (string.Equals(templateCode, "i", StringComparison.OrdinalIgnoreCase))
+        {
+            files = files
+                .Where(f => !AssessmentFolderLayout.IsIndividualSampleCategory(f.FileCategory))
+                .ToList();
+        }
+
+        return new CourseFolderContentsDto
+        {
+            DirectoryId = directoryId,
+            DirectoryName = directoryName,
+            TemplateCode = templateCode,
+            Folders = folders,
+            Files = files
+        };
+    }
+
     private async Task<List<CourseFolderFileDto>> GetFolderFilesAsync(int directoryId)
     {
         var files = new List<CourseFolderFileDto>();
@@ -557,21 +678,18 @@ public class HodFolderController : ControllerBase
                 t.SortOrder,
                 d.DirectoryName,
                 d.DirectoryPath,
-                COUNT(f.FileID) AS FileCount
+                (
+                    SELECT COUNT(*)
+                    FROM CourseFolderFiles f
+                    INNER JOIN CourseFolderDirectories fd ON fd.DirectoryID = f.DirectoryID
+                    WHERE fd.DirectoryID = d.DirectoryID
+                       OR fd.ParentDirectoryID = d.DirectoryID
+                ) AS FileCount
             FROM CourseFolderDirectories d
             INNER JOIN CourseFolderTemplateItems t
                 ON t.TemplateItemID = d.TemplateItemID
-            LEFT JOIN CourseFolderFiles f
-                ON f.DirectoryID = d.DirectoryID
             WHERE d.CourseFolderID = @CourseFolderID
-            GROUP BY
-                d.DirectoryID,
-                d.TemplateItemID,
-                t.TemplateCode,
-                t.FolderItemName,
-                t.SortOrder,
-                d.DirectoryName,
-                d.DirectoryPath
+              AND d.ParentDirectoryID IS NULL
             ORDER BY t.SortOrder;
         ", connection);
 
@@ -630,16 +748,21 @@ public class HodFolderController : ControllerBase
 
         var command = new SqlCommand(@"
             SELECT
-                t.TemplateCode,
+                COALESCE(t.TemplateCode, pt.TemplateCode) AS TemplateCode,
                 f.FileCategory,
                 COUNT(f.FileID) AS FileCount
             FROM CourseFolderDirectories d
-            INNER JOIN CourseFolderTemplateItems t
+            LEFT JOIN CourseFolderTemplateItems t
                 ON t.TemplateItemID = d.TemplateItemID
-            LEFT JOIN CourseFolderFiles f
+            LEFT JOIN CourseFolderDirectories p
+                ON p.DirectoryID = d.ParentDirectoryID
+            LEFT JOIN CourseFolderTemplateItems pt
+                ON pt.TemplateItemID = p.TemplateItemID
+            INNER JOIN CourseFolderFiles f
                 ON f.DirectoryID = d.DirectoryID
             WHERE d.CourseFolderID = @CourseFolderID
-            GROUP BY t.TemplateCode, f.FileCategory;
+              AND COALESCE(t.TemplateCode, pt.TemplateCode) IS NOT NULL
+            GROUP BY COALESCE(t.TemplateCode, pt.TemplateCode), f.FileCategory;
         ", connection);
 
         command.Parameters.AddWithValue("@CourseFolderID", courseFolderId);

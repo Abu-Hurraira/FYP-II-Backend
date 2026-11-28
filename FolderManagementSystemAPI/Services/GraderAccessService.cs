@@ -120,6 +120,8 @@ public class GraderAccessService
         {
             CourseResultService.AssignmentType => GraderTaskCodes.AssignmentMarks,
             CourseResultService.QuizType => GraderTaskCodes.QuizMarks,
+            CourseResultService.MidType => GraderTaskCodes.ExamMarks,
+            CourseResultService.FinalType => GraderTaskCodes.ExamMarks,
             _ => null
         };
     }
@@ -215,7 +217,7 @@ public class GraderAccessService
             .ToList();
     }
 
-    public async Task<TeacherGraderTasksPageDto> GetTeacherPageAsync(int teacherUserId)
+    public async Task<TeacherGraderTasksPageDto> GetTeacherPageAsync(int teacherUserId, int? programId = null)
     {
         await EnsureTableAsync();
         var allocations = await _context.GraderAllocations
@@ -229,7 +231,9 @@ public class GraderAccessService
             from oc in _context.OfferedCourses.AsNoTracking()
             join course in _context.Courses.AsNoTracking() on oc.CourseId equals course.CourseId
             join section in _context.Sections.AsNoTracking() on oc.SectionId equals section.SectionId
+            join session in _context.AcademicSessions.AsNoTracking() on section.SessionId equals session.SessionId
             where oc.TeacherUserId == teacherUserId
+                  && (!programId.HasValue || programId.Value <= 0 || session.ProgramId == programId.Value)
             select new
             {
                 oc.OfferedCourseId,
@@ -487,15 +491,49 @@ public class GraderAccessService
             return saved ? (1, 1, "Saved") : (0, 1, "Not saved");
         }
 
-        var typeName = taskCode == GraderTaskCodes.QuizMarks
-            ? CourseResultService.QuizType
-            : CourseResultService.AssignmentType;
+        if (taskCode is GraderTaskCodes.Assignment or GraderTaskCodes.Quiz or GraderTaskCodes.ExamSamples)
+        {
+            var typeNames = taskCode switch
+            {
+                GraderTaskCodes.Quiz => new[] { CourseResultService.QuizType },
+                GraderTaskCodes.ExamSamples => new[] { CourseResultService.MidType, CourseResultService.FinalType },
+                _ => new[] { CourseResultService.AssignmentType }
+            };
+            // Assignment / Quiz / Exam sample tasks track Best/Average/Worst uploads only.
+            var purposeFilter = new[] { "Best Sample", "Average Sample", "Worst Sample" };
+
+            var assessmentIds = await _context.Assessments
+                .AsNoTracking()
+                .Where(a => a.OfferedCourseId == offeredCourseId
+                    && typeNames.Contains(a.AssessmentType.AssessmentTypeName))
+                .Select(a => a.AssessmentId)
+                .ToListAsync();
+            if (assessmentIds.Count == 0)
+            {
+                return (0, 0, "No papers yet");
+            }
+
+            var uploaded = await _context.AssessmentFiles
+                .AsNoTracking()
+                .CountAsync(f => assessmentIds.Contains(f.AssessmentId)
+                    && purposeFilter.Contains(f.FilePurpose));
+            return uploaded == 0
+                ? (0, assessmentIds.Count, "No files uploaded")
+                : (uploaded, assessmentIds.Count, $"{uploaded} file(s) uploaded");
+        }
+
+        string[] markTypeNames = taskCode switch
+        {
+            GraderTaskCodes.QuizMarks => [CourseResultService.QuizType],
+            GraderTaskCodes.ExamMarks => [CourseResultService.MidType, CourseResultService.FinalType],
+            _ => [CourseResultService.AssignmentType]
+        };
 
         var assessments = await _context.Assessments
             .AsNoTracking()
             .Include(a => a.AssessmentType)
             .Where(a => a.OfferedCourseId == offeredCourseId
-                && a.AssessmentType.AssessmentTypeName == typeName)
+                && markTypeNames.Contains(a.AssessmentType.AssessmentTypeName))
             .Select(a => a.AssessmentId)
             .ToListAsync();
 
@@ -504,12 +542,12 @@ public class GraderAccessService
             .CountAsync(s => s.OfferedCourseId == offeredCourseId);
         if (assessments.Count == 0)
         {
-            return (0, 0, $"No {typeName.ToLowerInvariant()}s yet");
+            return (0, 0, "No assessments yet");
         }
 
         if (enrolled == 0)
         {
-            return (0, assessments.Count, $"0/{assessments.Count} {typeName.ToLowerInvariant()} sheets");
+            return (0, assessments.Count, $"0/{assessments.Count} sheets");
         }
 
         var markedByAssessment = await _context.StudentAssessmentMarks
@@ -520,7 +558,11 @@ public class GraderAccessService
             .ToListAsync();
 
         var done = markedByAssessment.Count(x => x.Count >= enrolled);
-        var noun = typeName.Equals("Quiz", StringComparison.OrdinalIgnoreCase) ? "quiz" : "assignment";
+        var noun = taskCode == GraderTaskCodes.ExamMarks
+            ? "exam"
+            : taskCode == GraderTaskCodes.QuizMarks
+                ? "quiz"
+                : "assignment";
         return (done, assessments.Count, $"{done}/{assessments.Count} {noun} sheets");
     }
 }

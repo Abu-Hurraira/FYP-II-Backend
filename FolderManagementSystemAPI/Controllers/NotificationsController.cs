@@ -77,4 +77,38 @@ public class NotificationsController : ControllerBase
 
         return Ok(new { message = "All notifications marked as read.", updatedCount = unread.Count });
     }
+
+    [HttpDelete("{notificationId:int}")]
+    public async Task<IActionResult> DeleteNotification(int notificationId)
+    {
+        var notification = await _context.Notifications
+            .FirstOrDefaultAsync(n => n.NotificationId == notificationId);
+
+        if (notification == null)
+        {
+            return NotFound(new { message = "Notification not found." });
+        }
+
+        _context.Notifications.Remove(notification);
+        await _context.SaveChangesAsync();
+
+        return Ok(new { message = "Notification deleted.", notificationId });
+    }
+
+    [HttpDelete("user/{userId:int}/clear-read")]
+    public async Task<IActionResult> ClearReadNotifications(int userId)
+    {
+        var readItems = await _context.Notifications
+            .Where(n => n.UserId == userId && n.IsRead)
+            .ToListAsync();
+
+        if (readItems.Count > 0)
+        {
+            _context.Notifications.RemoveRange(readItems);
+            await _context.SaveChangesAsync();
+        }
+
+        return Ok(new { message = "Read notifications cleared.", deletedCount = readItems.Count });
+    }
 }
+

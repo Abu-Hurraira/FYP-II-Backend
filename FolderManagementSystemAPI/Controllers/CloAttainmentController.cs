@@ -211,6 +211,21 @@ public class CloAttainmentController : ControllerBase
         return Ok(await _service.GetStudentPloResultsAsync(resolved.Scope));
     }
 
+    [HttpGet("program/{programId:int}/student/{studentId:int}/plo-summary")]
+    public async Task<ActionResult<StudentProgramPloSummaryDto>> GetStudentProgramPloSummary(
+        int programId,
+        int studentId)
+    {
+        var summary = await _service.GetStudentProgramPloSummaryAsync(programId, studentId);
+        if (summary == null)
+        {
+            return NotFound(new { message = "Student not found." });
+        }
+
+        return Ok(summary);
+    }
+
+
     private async Task<ActionResult?> DenyGraderUnlessMarksAsync(int offeredCourseId, int assessmentId)
     {
         if (!GraderAccessService.IsGrader(User))

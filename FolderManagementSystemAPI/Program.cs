@@ -73,6 +73,7 @@ builder.Services.AddScoped<FolderAutoContentService>();
 builder.Services.AddScoped<CourseFolderProvisioningService>();
 builder.Services.AddScoped<AssessmentCourseFolderLinkService>();
 builder.Services.AddScoped<AssessmentFolderSyncService>();
+builder.Services.AddScoped<AssessmentSamplePackService>();
 builder.Services.AddScoped<CourseResultService>();
 builder.Services.AddScoped<FcarReportService>();
 builder.Services.AddScoped<CourseCatalogVersionService>();

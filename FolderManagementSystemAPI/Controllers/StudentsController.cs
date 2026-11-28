@@ -1,4 +1,4 @@
-﻿using ClosedXML.Excel;
+using ClosedXML.Excel;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using FolderManagementSystemAPI.DTOs;
@@ -57,6 +57,41 @@ namespace FolderManagementSystemAPI.Controllers
 
             return Ok(students);
         }
+
+        // GET: api/Students/by-program/{programId}
+        [HttpGet("by-program/{programId:int}")]
+        public async Task<IActionResult> GetStudentsByProgram(int programId)
+        {
+            var students = await (
+                from student in _context.Students.AsNoTracking()
+                join section in _context.Sections.AsNoTracking() on student.SectionId equals section.SectionId
+                join session in _context.AcademicSessions.AsNoTracking() on section.SessionId equals session.SessionId
+                where session.ProgramId == programId
+                orderby student.FullName, student.AridNo
+                select new
+                {
+                    student.StudentId,
+                    student.SectionId,
+                    section.SectionName,
+                    session.SessionId,
+                    session.SessionTitle,
+                    programId = session.ProgramId,
+                    student.FullName,
+                    student.AridNo,
+                    student.Email
+                }
+            ).ToListAsync();
+
+            var deduped = students
+                .GroupBy(s => s.StudentId)
+                .Select(g => g.First())
+                .OrderBy(s => s.FullName)
+                .ThenBy(s => s.AridNo)
+                .ToList();
+
+            return Ok(deduped);
+        }
+
 
         // GET: api/Students/enrollment/by-session/{sessionId}
         [HttpGet("enrollment/by-session/{sessionId:int}")]
@@ -394,6 +429,26 @@ namespace FolderManagementSystemAPI.Controllers
             var sectionExists = await _context.Sections.AnyAsync(s => s.SectionId == dto.SectionId);
             if (!sectionExists)
                 return BadRequest(new { success = false, message = "Selected section does not exist." });
+
+            if (dto.SectionId != student.SectionId)
+            {
+                // Program isolation: a student may only move between sections of the same program.
+                var sectionPrograms = await _context.Sections
+                    .AsNoTracking()
+                    .Where(s => s.SectionId == dto.SectionId || s.SectionId == student.SectionId)
+                    .Select(s => new { s.SectionId, s.Session.ProgramId })
+                    .ToListAsync();
+                var currentProgramId = sectionPrograms.FirstOrDefault(x => x.SectionId == student.SectionId)?.ProgramId;
+                var targetProgramId = sectionPrograms.FirstOrDefault(x => x.SectionId == dto.SectionId)?.ProgramId;
+                if (currentProgramId.HasValue && targetProgramId.HasValue && currentProgramId != targetProgramId)
+                {
+                    return BadRequest(new
+                    {
+                        success = false,
+                        message = "Selected section belongs to a different program. A student can only be moved to a section of the same program."
+                    });
+                }
+            }
 
             var arid = dto.AridNo.Trim();
             var targetSectionId = dto.SectionId > 0 ? dto.SectionId : student.SectionId;

@@ -79,7 +79,9 @@ public class ContentSubmissionService
         }
 
         var effectiveSessionId = resolved.SessionId;
-        var flags = await _permissionService.GetTeacherFlagsAsync(teacherUserId, programCourseId);
+        var flags = offeredCourseId.HasValue
+            ? await _permissionService.GetTeacherFlagsForOfferedCourseAsync(teacherUserId, offeredCourseId.Value)
+            : await _permissionService.GetTeacherFlagsAsync(teacherUserId, programCourseId);
         var types = await _context.ContentSubmissionTypes
             .OrderBy(x => x.SortOrder)
             .ToListAsync();
@@ -567,11 +569,22 @@ public class ContentSubmissionService
         else if (latestSubmission?.SubmissionStatus == SubmissionStatuses.Approved ||
                  (approvedCount > 0 && submittableCount == 0))
         {
-            // Once HOD has approved and there is no rejected/unlocked draft revision,
-            // teachers cannot edit or resubmit until HOD rejects/unlocks.
-            contentStatus = ContentStatuses.Approved;
-            canEdit = false;
-            canSubmit = false;
+            if (type.ContentTypeCode == ContentSubmissionTypeCodes.WeeklyContent)
+            {
+                // Once HOD has approved weekly content:
+                // Submitting is disabled until the teacher adds other topics or sub-topics (submittableCount > 0).
+                contentStatus = ContentStatuses.Approved;
+                canEdit = true;
+                canSubmit = canEdit && submittableCount > 0;
+            }
+            else
+            {
+                // Once HOD has approved other content types and there is no rejected/unlocked draft revision,
+                // teachers cannot edit or resubmit until HOD rejects/unlocks.
+                contentStatus = ContentStatuses.Approved;
+                canEdit = false;
+                canSubmit = false;
+            }
         }
         else if (itemCount == 0)
         {
@@ -590,6 +603,7 @@ public class ContentSubmissionService
             SubmittedAt = latestSubmission?.SubmittedAt,
             ReviewedAt = latestSubmission?.ReviewedAt,
             ItemCount = itemCount,
+            SubmittableCount = submittableCount,
             CanSubmit = canSubmit,
             CanEdit = canEdit,
             IsVisibleToAllTeachers = approvedCount > 0,
@@ -907,7 +921,8 @@ public class ContentSubmissionService
                 "This content is awaiting HOD review and cannot be edited.");
         }
 
-        if (await HasCurrentApprovedSubmissionAsync(programCourseId, sessionId, contentTypeCode))
+        if (contentTypeCode != ContentSubmissionTypeCodes.WeeklyContent &&
+            await HasCurrentApprovedSubmissionAsync(programCourseId, sessionId, contentTypeCode))
         {
             throw new InvalidOperationException(
                 "This content has been approved by the HOD and is locked. Ask the HOD to reject or unlock it before making changes.");

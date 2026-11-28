@@ -296,37 +296,111 @@ public class CourseFolderProvisioningService
             existsCommand.Parameters.AddWithValue("@TemplateItemID", template.Id);
 
             var exists = Convert.ToInt32(await existsCommand.ExecuteScalarAsync()) > 0;
-            if (exists)
+            int parentDirectoryId;
+            if (!exists)
             {
-                continue;
+                var insertCommand = new SqlCommand(@"
+                    INSERT INTO CourseFolderDirectories
+                    (
+                        CourseFolderID,
+                        ParentDirectoryID,
+                        TemplateItemID,
+                        DirectoryName,
+                        DirectoryPath
+                    )
+                    OUTPUT INSERTED.DirectoryID
+                    VALUES
+                    (
+                        @CourseFolderID,
+                        NULL,
+                        @TemplateItemID,
+                        @DirectoryName,
+                        @DirectoryPath
+                    );
+                ", connection);
+
+                insertCommand.Parameters.AddWithValue("@CourseFolderID", folder.CourseFolderId);
+                insertCommand.Parameters.AddWithValue("@TemplateItemID", template.Id);
+                insertCommand.Parameters.AddWithValue("@DirectoryName", directoryName);
+                insertCommand.Parameters.AddWithValue("@DirectoryPath", relativeDirectoryPath);
+
+                parentDirectoryId = Convert.ToInt32(await insertCommand.ExecuteScalarAsync());
+            }
+            else
+            {
+                var idCommand = new SqlCommand(@"
+                    SELECT DirectoryID
+                    FROM CourseFolderDirectories
+                    WHERE CourseFolderID = @CourseFolderID
+                    AND TemplateItemID = @TemplateItemID
+                    AND ParentDirectoryID IS NULL;
+                ", connection);
+                idCommand.Parameters.AddWithValue("@CourseFolderID", folder.CourseFolderId);
+                idCommand.Parameters.AddWithValue("@TemplateItemID", template.Id);
+                parentDirectoryId = Convert.ToInt32(await idCommand.ExecuteScalarAsync());
             }
 
-            var insertCommand = new SqlCommand(@"
-                INSERT INTO CourseFolderDirectories
-                (
-                    CourseFolderID,
-                    ParentDirectoryID,
-                    TemplateItemID,
-                    DirectoryName,
-                    DirectoryPath
-                )
-                VALUES
-                (
-                    @CourseFolderID,
-                    NULL,
-                    @TemplateItemID,
-                    @DirectoryName,
-                    @DirectoryPath
-                );
-            ", connection);
-
-            insertCommand.Parameters.AddWithValue("@CourseFolderID", folder.CourseFolderId);
-            insertCommand.Parameters.AddWithValue("@TemplateItemID", template.Id);
-            insertCommand.Parameters.AddWithValue("@DirectoryName", directoryName);
-            insertCommand.Parameters.AddWithValue("@DirectoryPath", relativeDirectoryPath);
-
-            await insertCommand.ExecuteNonQueryAsync();
+            if (AssessmentFolderLayout.IsAssessmentTemplate(template.Code))
+            {
+                foreach (var bucket in AssessmentFolderLayout.BucketNames)
+                {
+                    await EnsureChildBucketAsync(
+                        connection,
+                        folder.CourseFolderId,
+                        parentDirectoryId,
+                        relativeDirectoryPath,
+                        bucket);
+                }
+            }
         }
+    }
+
+    private async Task EnsureChildBucketAsync(
+        SqlConnection connection,
+        int courseFolderId,
+        int parentDirectoryId,
+        string parentDirectoryPath,
+        string bucketName)
+    {
+        var relativeDirectoryPath = $"{parentDirectoryPath.TrimEnd('/')}/{bucketName}";
+        Directory.CreateDirectory(GetAbsolutePath(relativeDirectoryPath));
+
+        var existsCommand = new SqlCommand(@"
+            SELECT COUNT(1)
+            FROM CourseFolderDirectories
+            WHERE ParentDirectoryID = @ParentDirectoryID
+            AND DirectoryName = @DirectoryName;
+        ", connection);
+        existsCommand.Parameters.AddWithValue("@ParentDirectoryID", parentDirectoryId);
+        existsCommand.Parameters.AddWithValue("@DirectoryName", bucketName);
+        if (Convert.ToInt32(await existsCommand.ExecuteScalarAsync()) > 0)
+        {
+            return;
+        }
+
+        var insertCommand = new SqlCommand(@"
+            INSERT INTO CourseFolderDirectories
+            (
+                CourseFolderID,
+                ParentDirectoryID,
+                TemplateItemID,
+                DirectoryName,
+                DirectoryPath
+            )
+            VALUES
+            (
+                @CourseFolderID,
+                @ParentDirectoryID,
+                NULL,
+                @DirectoryName,
+                @DirectoryPath
+            );
+        ", connection);
+        insertCommand.Parameters.AddWithValue("@CourseFolderID", courseFolderId);
+        insertCommand.Parameters.AddWithValue("@ParentDirectoryID", parentDirectoryId);
+        insertCommand.Parameters.AddWithValue("@DirectoryName", bucketName);
+        insertCommand.Parameters.AddWithValue("@DirectoryPath", relativeDirectoryPath);
+        await insertCommand.ExecuteNonQueryAsync();
     }
 
     private async Task<List<(int Id, string Code, string Name)>> LoadTemplateItemsAsync()

@@ -17,6 +17,22 @@ public class TeacherCourseCardDto
     public decimal? WeeklyProgressPercentage { get; set; }
 }
 
+public class AssessmentTypeProgressDto
+{
+    public string TypeName { get; set; } = string.Empty;
+    public int CompletedCount { get; set; }
+    public int TotalCount { get; set; }
+}
+
+public class CloProgressDto
+{
+    public int TotalCount { get; set; }
+    public int ApprovedCount { get; set; }
+    public int CompletedCount { get; set; }
+    public string Badge { get; set; } = string.Empty;
+    public bool IsComplete { get; set; }
+}
+
 public class TeacherCourseMenuDto
 {
     public int OfferedCourseId { get; set; }
@@ -27,6 +43,8 @@ public class TeacherCourseMenuDto
     public string SectionName { get; set; } = string.Empty;
     public string TeacherName { get; set; } = string.Empty;
     public TeacherPermissionFlagsDto Permissions { get; set; } = new();
+    public List<AssessmentTypeProgressDto> AssessmentProgress { get; set; } = new();
+    public CloProgressDto? CloProgress { get; set; }
 }
 
 public class WeeklyContentDto
@@ -52,6 +70,7 @@ public class WeeklyTopicDto
     public string? TopicDescription { get; set; }
     public int? DisplayOrder { get; set; }
     public bool IsCompleted { get; set; }
+    public string? ContentStatus { get; set; }
     public List<WeeklyTopicDto> Children { get; set; } = new();
     public List<string> CloCodes { get; set; } = new();
 }

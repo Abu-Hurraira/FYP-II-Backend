@@ -16,6 +16,16 @@ public class AssessmentListItemDto
     public bool IsSetupComplete { get; set; }
     /// <summary>True for the default required slots (8 quizzes / 4 assignments / 1 mid / 1 final).</summary>
     public bool IsRequired { get; set; }
+    /// <summary>True if student marks have been entered/saved for this assessment.</summary>
+    public bool HasMarks { get; set; }
+    /// <summary>True if a solution file is uploaded for this assessment.</summary>
+    public bool HasSolution { get; set; }
+    /// <summary>True if sample files (e.g. best, average, worst, pack) are uploaded.</summary>
+    public bool HasSamples { get; set; }
+    /// <summary>True when questions are set up, marks entered, and samples & solution uploaded.</summary>
+    public bool IsComplete { get; set; }
+    /// <summary>Current lifecycle status: Empty, Set up, Ready to enter marks, Add sample and solutions, Complete.</summary>
+    public string Status { get; set; } = string.Empty;
     /// <summary>Distinct CLO codes mapped via any question on this assessment.</summary>
     public List<string> CloCodes { get; set; } = new();
 }

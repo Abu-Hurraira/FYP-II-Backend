@@ -1,4 +1,4 @@
-﻿public class OfferedCourseDto
+public class OfferedCourseDto
 {
     public int OfferedCourseId { get; set; }
 
@@ -8,6 +8,10 @@
     public int CourseId { get; set; }
     public string CourseTitle { get; set; } = string.Empty;
     public string CourseCode { get; set; } = string.Empty;
+
+    public int ProgramId { get; set; }
+    public string ProgramName { get; set; } = string.Empty;
+    public string ProgramCode { get; set; } = string.Empty;
 
     public int TeacherUserId { get; set; }
     public string TeacherName { get; set; } = string.Empty;

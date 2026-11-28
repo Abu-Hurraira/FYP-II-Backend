@@ -1,3 +1,4 @@
+using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -409,10 +410,12 @@ public class AssessmentFolderSyncService
             safeFileName = $"{typePrefix}{assessmentNo}_Questions.pdf";
         }
 
-        var directory = await EnsureTemplateDirectoryAsync(
+        var bucket = AssessmentFolderLayout.ResolveBucket(typeName);
+        var directory = await EnsureBucketDirectoryAsync(
             assessment.OfferedCourseId,
             teacherUserId,
-            "g");
+            "g",
+            bucket);
 
         var relativeFilePath = $"{directory.DirectoryPath}/{safeFileName}";
 
@@ -724,6 +727,60 @@ public class AssessmentFolderSyncService
         return StructuredPdfGenerator.GenerateQuestionPaper(title, meta, questions);
     }
 
+    public async Task<(int DirectoryId, string DirectoryPath)> EnsureBucketDirectoryAsync(
+        int offeredCourseId,
+        int teacherUserId,
+        string templateCode,
+        string bucketName)
+    {
+        var parent = await EnsureTemplateDirectoryAsync(offeredCourseId, teacherUserId, templateCode);
+        var safeBucket = AssessmentFolderLayout.BucketNames.FirstOrDefault(name =>
+            string.Equals(name, bucketName, StringComparison.OrdinalIgnoreCase))
+            ?? AssessmentFolderLayout.ResolveBucket(bucketName);
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+        return await EnsureChildDirectoryAsync(
+            connection,
+            parent.DirectoryId,
+            parent.DirectoryPath,
+            safeBucket);
+    }
+
+    /// <summary>
+    /// Private staging under i-Samples for Best/Average/Worst originals.
+    /// Hidden from submit-folder UI; only the merged pack is published to buckets.
+    /// </summary>
+    public async Task<(int DirectoryId, string DirectoryPath)> EnsureSampleStagingDirectoryAsync(
+        int offeredCourseId,
+        int teacherUserId)
+    {
+        var parent = await EnsureTemplateDirectoryAsync(offeredCourseId, teacherUserId, "i");
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+        return await EnsureChildDirectoryAsync(
+            connection,
+            parent.DirectoryId,
+            parent.DirectoryPath,
+            AssessmentFolderLayout.SampleStagingFolderName);
+    }
+
+    public async Task EnsureAssessmentBucketsAsync(
+        int offeredCourseId,
+        int teacherUserId,
+        string templateCode)
+    {
+        if (!AssessmentFolderLayout.IsAssessmentTemplate(templateCode))
+        {
+            return;
+        }
+
+        foreach (var bucket in AssessmentFolderLayout.BucketNames)
+        {
+            await EnsureBucketDirectoryAsync(offeredCourseId, teacherUserId, templateCode, bucket);
+        }
+    }
+
     private async Task<(int DirectoryId, string DirectoryPath)> EnsureTemplateDirectoryAsync(
         int offeredCourseId,
         int teacherUserId,
@@ -755,11 +812,15 @@ public class AssessmentFolderSyncService
             folderItemName = Convert.ToString(reader["FolderItemName"]) ?? templateCode;
         }
 
+        int parentId;
+        string parentPath;
+
         var findDir = new SqlCommand(@"
             SELECT DirectoryID, DirectoryPath
             FROM CourseFolderDirectories
             WHERE CourseFolderID = @CourseFolderID
-            AND TemplateItemID = @TemplateItemID;
+            AND TemplateItemID = @TemplateItemID
+            AND ParentDirectoryID IS NULL;
         ", connection);
         findDir.Parameters.AddWithValue("@CourseFolderID", folder.CourseFolderId);
         findDir.Parameters.AddWithValue("@TemplateItemID", templateItemId);
@@ -768,17 +829,101 @@ public class AssessmentFolderSyncService
         {
             if (await reader.ReadAsync())
             {
-                return (
-                    Convert.ToInt32(reader["DirectoryID"]),
-                    Convert.ToString(reader["DirectoryPath"]) ?? string.Empty);
+                parentId = Convert.ToInt32(reader["DirectoryID"]);
+                parentPath = Convert.ToString(reader["DirectoryPath"]) ?? string.Empty;
+            }
+            else
+            {
+                parentId = 0;
+                parentPath = string.Empty;
             }
         }
 
-        var directoryName = $"{templateCode}-{folderItemName}";
-        var relativeDirectoryPath = $"{folder.RootFolderPath}/{directoryName}";
+        if (parentId == 0)
+        {
+            var directoryName = $"{templateCode}-{folderItemName}";
+            var relativeDirectoryPath = $"{folder.RootFolderPath}/{directoryName}";
+            Directory.CreateDirectory(GetAbsolutePath(relativeDirectoryPath));
+
+            var insertDir = new SqlCommand(@"
+                INSERT INTO CourseFolderDirectories
+                (
+                    CourseFolderID,
+                    ParentDirectoryID,
+                    TemplateItemID,
+                    DirectoryName,
+                    DirectoryPath
+                )
+                OUTPUT INSERTED.DirectoryID
+                VALUES
+                (
+                    @CourseFolderID,
+                    NULL,
+                    @TemplateItemID,
+                    @DirectoryName,
+                    @DirectoryPath
+                );
+            ", connection);
+
+            insertDir.Parameters.AddWithValue("@CourseFolderID", folder.CourseFolderId);
+            insertDir.Parameters.AddWithValue("@TemplateItemID", templateItemId);
+            insertDir.Parameters.AddWithValue("@DirectoryName", directoryName);
+            insertDir.Parameters.AddWithValue("@DirectoryPath", relativeDirectoryPath);
+
+            parentId = Convert.ToInt32(await insertDir.ExecuteScalarAsync());
+            parentPath = relativeDirectoryPath;
+        }
+
+        if (AssessmentFolderLayout.IsAssessmentTemplate(templateCode))
+        {
+            foreach (var bucket in AssessmentFolderLayout.BucketNames)
+            {
+                await EnsureChildDirectoryAsync(connection, parentId, parentPath, bucket);
+            }
+        }
+
+        return (parentId, parentPath);
+    }
+
+    private async Task<(int DirectoryId, string DirectoryPath)> EnsureChildDirectoryAsync(
+        SqlConnection connection,
+        int parentDirectoryId,
+        string parentDirectoryPath,
+        string childName)
+    {
+        var findChild = new SqlCommand(@"
+            SELECT DirectoryID, DirectoryPath
+            FROM CourseFolderDirectories
+            WHERE ParentDirectoryID = @ParentDirectoryID
+            AND DirectoryName = @DirectoryName;
+        ", connection);
+        findChild.Parameters.AddWithValue("@ParentDirectoryID", parentDirectoryId);
+        findChild.Parameters.AddWithValue("@DirectoryName", childName);
+
+        await using (var reader = await findChild.ExecuteReaderAsync())
+        {
+            if (await reader.ReadAsync())
+            {
+                var existingPath = Convert.ToString(reader["DirectoryPath"]) ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(existingPath))
+                {
+                    Directory.CreateDirectory(GetAbsolutePath(existingPath));
+                }
+
+                return (Convert.ToInt32(reader["DirectoryID"]), existingPath);
+            }
+        }
+
+        var courseFolderIdCommand = new SqlCommand(@"
+            SELECT CourseFolderID FROM CourseFolderDirectories WHERE DirectoryID = @DirectoryID;
+        ", connection);
+        courseFolderIdCommand.Parameters.AddWithValue("@DirectoryID", parentDirectoryId);
+        var courseFolderId = Convert.ToInt32(await courseFolderIdCommand.ExecuteScalarAsync());
+
+        var relativeDirectoryPath = $"{parentDirectoryPath.TrimEnd('/')}/{childName}";
         Directory.CreateDirectory(GetAbsolutePath(relativeDirectoryPath));
 
-        var insertDir = new SqlCommand(@"
+        var insertChild = new SqlCommand(@"
             INSERT INTO CourseFolderDirectories
             (
                 CourseFolderID,
@@ -791,20 +936,19 @@ public class AssessmentFolderSyncService
             VALUES
             (
                 @CourseFolderID,
+                @ParentDirectoryID,
                 NULL,
-                @TemplateItemID,
                 @DirectoryName,
                 @DirectoryPath
             );
         ", connection);
+        insertChild.Parameters.AddWithValue("@CourseFolderID", courseFolderId);
+        insertChild.Parameters.AddWithValue("@ParentDirectoryID", parentDirectoryId);
+        insertChild.Parameters.AddWithValue("@DirectoryName", childName);
+        insertChild.Parameters.AddWithValue("@DirectoryPath", relativeDirectoryPath);
 
-        insertDir.Parameters.AddWithValue("@CourseFolderID", folder.CourseFolderId);
-        insertDir.Parameters.AddWithValue("@TemplateItemID", templateItemId);
-        insertDir.Parameters.AddWithValue("@DirectoryName", directoryName);
-        insertDir.Parameters.AddWithValue("@DirectoryPath", relativeDirectoryPath);
-
-        var directoryId = Convert.ToInt32(await insertDir.ExecuteScalarAsync());
-        return (directoryId, relativeDirectoryPath);
+        var childId = Convert.ToInt32(await insertChild.ExecuteScalarAsync());
+        return (childId, relativeDirectoryPath);
     }
 
     private async Task<(int CourseFolderId, string RootFolderPath)> EnsureCourseFolderAsync(
@@ -902,6 +1046,99 @@ public class AssessmentFolderSyncService
         ", connection);
         delete.Parameters.AddWithValue("@FilePath", relativeFilePath);
         await delete.ExecuteNonQueryAsync();
+    }
+
+    public async Task<List<AssessmentTypeProgressDto>> GetAssessmentTypeProgressAsync(int offeredCourseId)
+    {
+        var hasLab = await CourseHasLabAsync(offeredCourseId);
+
+        var assessments = await _context.Assessments
+            .AsNoTracking()
+            .Include(a => a.AssessmentType)
+            .Include(a => a.AssessmentQuestions)
+            .Where(a => a.OfferedCourseId == offeredCourseId)
+            .ToListAsync();
+
+        var assessmentIds = assessments.Select(a => a.AssessmentId).ToList();
+
+        var markedAssessmentIds = (await _context.StudentAssessmentMarks
+            .AsNoTracking()
+            .Where(m => assessmentIds.Contains(m.AssessmentId))
+            .Select(m => m.AssessmentId)
+            .Distinct()
+            .ToListAsync())
+            .ToHashSet();
+
+        var files = await _context.AssessmentFiles
+            .AsNoTracking()
+            .Include(f => f.File)
+            .Where(f => assessmentIds.Contains(f.AssessmentId))
+            .ToListAsync();
+
+        var typeNames = new[]
+        {
+            AssessmentsControllerTypeNames.Assignment,
+            AssessmentsControllerTypeNames.Quiz,
+            AssessmentsControllerTypeNames.Mid,
+            AssessmentsControllerTypeNames.Final
+        };
+
+        var result = new List<AssessmentTypeProgressDto>();
+
+        foreach (var typeName in typeNames)
+        {
+            var typeAssessments = assessments
+                .Where(a => string.Equals(a.AssessmentType?.AssessmentTypeName, typeName, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            var totalTemplates = typeAssessments.Count;
+            if (totalTemplates == 0)
+            {
+                totalTemplates = GetRequiredTemplateCount(typeName, hasLab);
+            }
+
+            var completedCount = 0;
+            foreach (var a in typeAssessments)
+            {
+                var questionCount = a.AssessmentQuestions.Count(q => q.ParentQuestionId == null);
+                if (questionCount == 0 || !a.IsSetupComplete)
+                {
+                    continue;
+                }
+
+                var hasMarks = markedAssessmentIds.Contains(a.AssessmentId);
+                if (!hasMarks)
+                {
+                    continue;
+                }
+
+                var aFiles = files.Where(f => f.AssessmentId == a.AssessmentId).ToList();
+                var hasSolution = aFiles.Any(f =>
+                    string.Equals(f.FilePurpose, "Solution", StringComparison.OrdinalIgnoreCase)
+                    || (f.File?.FileCategory != null && f.File.FileCategory.Contains("Solution", StringComparison.OrdinalIgnoreCase)));
+
+                var hasSamples = aFiles.Any(f =>
+                    string.Equals(f.FilePurpose, "Best Sample", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(f.FilePurpose, "Average Sample", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(f.FilePurpose, "Worst Sample", StringComparison.OrdinalIgnoreCase)
+                    || (f.FilePurpose != null && f.FilePurpose.Contains("Sample", StringComparison.OrdinalIgnoreCase))
+                    || (f.File?.FileCategory != null && f.File.FileCategory.Contains("Sample", StringComparison.OrdinalIgnoreCase)));
+
+                if (hasSolution && hasSamples)
+                {
+                    completedCount++;
+                }
+            }
+
+            result.Add(new AssessmentTypeProgressDto
+            {
+                TypeName = typeName,
+                CompletedCount = completedCount,
+                TotalCount = totalTemplates
+            });
+        }
+
+        return result;
     }
 
     private string GetAbsolutePath(string relativePath)

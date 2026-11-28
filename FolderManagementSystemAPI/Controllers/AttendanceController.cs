@@ -16,15 +16,18 @@ public class AttendanceController : ControllerBase
     private readonly FolderManagementDbContext _context;
     private readonly IWebHostEnvironment _environment;
     private readonly GraderAccessService _graderAccess;
+    private readonly FolderAutoContentService _folderAutoContent;
 
     public AttendanceController(
         FolderManagementDbContext context,
         IWebHostEnvironment environment,
-        GraderAccessService graderAccess)
+        GraderAccessService graderAccess,
+        FolderAutoContentService folderAutoContent)
     {
         _context = context;
         _environment = environment;
         _graderAccess = graderAccess;
+        _folderAutoContent = folderAutoContent;
     }
 
     [HttpGet("offered-course/{offeredCourseId:int}")]
@@ -237,17 +240,30 @@ public class AttendanceController : ControllerBase
         }
 
         var relativePath = await SaveImportedFileAsync(offeredCourseId, file);
+        await TryPublishAttendanceToFolderAsync(offeredCourseId, teacherUserId);
         var sheet = await BuildSheetAsync(access.OfferedCourse!, relativePath);
 
         return Ok(new AttendanceImportResultDto
         {
-            Message = $"Imported attendance. Upserted {upserted}, skipped {skipped}.",
+            Message = $"Imported attendance. Upserted {upserted}, skipped {skipped}. Excel also saved to folder e-Attendance Record.",
             UpsertedCount = upserted,
             SkippedCount = skipped,
             ErrorCount = errors.Count,
             Errors = errors.Take(50).ToList(),
             Sheet = sheet
         });
+    }
+
+    private async Task TryPublishAttendanceToFolderAsync(int offeredCourseId, int teacherUserId)
+    {
+        try
+        {
+            await _folderAutoContent.PublishAttendanceRecordAsync(offeredCourseId, teacherUserId);
+        }
+        catch (Exception)
+        {
+            // Attendance DB save should succeed even if folder publish is blocked/locked.
+        }
     }
 
     [HttpPut("offered-course/{offeredCourseId:int}")]
@@ -314,6 +330,7 @@ public class AttendanceController : ControllerBase
         }
 
         await _context.SaveChangesAsync();
+        await TryPublishAttendanceToFolderAsync(offeredCourseId, dto.TeacherUserId);
         var sheet = await BuildSheetAsync(access.OfferedCourse!);
         return Ok(sheet);
     }

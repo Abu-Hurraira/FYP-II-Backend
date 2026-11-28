@@ -24,12 +24,14 @@ namespace FolderManagementSystemAPI.Controllers
         // GET: api/Sections
         // Purpose: Retrieve all sections with session, program, and related counts
         [HttpGet]
-        public async Task<IActionResult> GetSections()
+        public async Task<IActionResult> GetSections([FromQuery] int? programId = null)
         {
             var sections = await _context.Sections
                 // Load related session and program data
                 .Include(s => s.Session)
                     .ThenInclude(session => session.Program)
+                // Optional program isolation (Section -> Session -> Program)
+                .Where(s => !programId.HasValue || programId.Value <= 0 || s.Session.ProgramId == programId.Value)
                 // Shape response data
                 .Select(s => new
                 {

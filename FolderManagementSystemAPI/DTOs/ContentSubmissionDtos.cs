@@ -11,6 +11,7 @@ public class ContentTypeStatusDto
     public DateTime? SubmittedAt { get; set; }
     public DateTime? ReviewedAt { get; set; }
     public int ItemCount { get; set; }
+    public int SubmittableCount { get; set; }
     public bool CanSubmit { get; set; }
     public bool CanEdit { get; set; }
     public bool IsVisibleToAllTeachers { get; set; }

@@ -1,4 +1,4 @@
-using ClosedXML.Excel;
+﻿using ClosedXML.Excel;
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using FolderManagementSystemAPI.Services;
@@ -74,9 +74,9 @@ public class TeacherWeeklyContentController : ControllerBase
         int? teacherUserId = null)
     {
         var effectiveTeacherUserId = teacherUserId ?? courseContext.TeacherUserId;
-        var permissions = await _permissionService.GetTeacherFlagsAsync(
+        var permissions = await _permissionService.GetTeacherFlagsForOfferedCourseAsync(
             effectiveTeacherUserId,
-            courseContext.ProgramCourseId);
+            offeredCourseId);
         var canViewAll = _contentSubmissionService.CanViewAllStatuses(
             permissions,
             ContentSubmissionTypeCodes.WeeklyContent);
@@ -97,7 +97,8 @@ public class TeacherWeeklyContentController : ControllerBase
         var contentStatuses = await _contentSubmissionService.GetStatusesAsync(
             courseContext.ProgramCourseId,
             effectiveTeacherUserId,
-            courseContext.SessionId);
+            courseContext.SessionId,
+            offeredCourseId);
 
         return new WeeklyContentDto
         {
@@ -141,12 +142,12 @@ public class TeacherWeeklyContentController : ControllerBase
             return NotFound(new { message = "Offered course not found." });
         }
 
-        if (!await _permissionService.HasPermissionAsync(
+        if (!await _permissionService.HasPermissionForOfferedCourseAsync(
                 teacherUserId,
-                courseContext.ProgramCourseId,
+                offeredCourseId,
                 TeacherPermissionTypes.UploadWeeklyContent))
         {
-            return BadRequest(new { message = "You do not have permission to upload or edit course content." });
+            return BadRequest(new { message = "You do not have permission to upload or edit course content for this section." });
         }
 
         var schemesRaw = await (
@@ -207,12 +208,12 @@ public class TeacherWeeklyContentController : ControllerBase
             return NotFound(new { message = "Offered course not found." });
         }
 
-        if (!await _permissionService.HasPermissionAsync(
+        if (!await _permissionService.HasPermissionForOfferedCourseAsync(
                 teacherUserId,
-                courseContext.ProgramCourseId,
+                offeredCourseId,
                 TeacherPermissionTypes.UploadWeeklyContent))
         {
-            return BadRequest(new { message = "You do not have permission to upload or edit course content." });
+            return BadRequest(new { message = "You do not have permission to upload or edit course content for this section." });
         }
 
         if (sourceSessionId == courseContext.SessionId)
@@ -322,12 +323,12 @@ public class TeacherWeeklyContentController : ControllerBase
             return NotFound(new { message = "Offered course not found." });
         }
 
-        if (!await _permissionService.HasPermissionAsync(
+        if (!await _permissionService.HasPermissionForOfferedCourseAsync(
                 dto.TeacherUserId,
-                courseContext.ProgramCourseId,
+                offeredCourseId,
                 TeacherPermissionTypes.UploadWeeklyContent))
         {
-            return BadRequest(new { message = "You do not have permission to upload or edit course content." });
+            return BadRequest(new { message = "You do not have permission to upload or edit course content for this section." });
         }
 
         try
@@ -431,17 +432,19 @@ public class TeacherWeeklyContentController : ControllerBase
                 newParentId = mappedParent;
             }
 
+            var weekNo = source.WeekNo ?? 1;
             var beforeExists = await TopicExistsAsync(
                 courseContext.ProgramCourseId,
                 courseContext.SessionId,
                 newParentId,
+                weekNo,
                 source.TopicTitle);
 
             var newTopicId = await CreateOrGetTopicAsync(
                 courseContext.ProgramCourseId,
                 courseContext.SessionId,
                 newParentId,
-                source.WeekNo ?? 1,
+                weekNo,
                 source.TopicTitle.Trim(),
                 source.TopicDescription,
                 source.DisplayOrder);
@@ -494,6 +497,7 @@ public class TeacherWeeklyContentController : ControllerBase
         int programCourseId,
         int sessionId,
         int? parentTopicId,
+        int weekNo,
         string topicTitle)
     {
         await using var connection = new SqlConnection(_connectionString);
@@ -505,12 +509,14 @@ public class TeacherWeeklyContentController : ControllerBase
             WHERE ProgramCourseID = @ProgramCourseID
             AND SessionID = @SessionID
             AND TopicTitle = @TopicTitle
+            AND WeekNo = @WeekNo
             AND ((@ParentTopicID IS NULL AND ParentTopicID IS NULL) OR ParentTopicID = @ParentTopicID);
         ", connection);
 
         selectCommand.Parameters.AddWithValue("@ProgramCourseID", programCourseId);
         selectCommand.Parameters.AddWithValue("@SessionID", sessionId);
         selectCommand.Parameters.AddWithValue("@TopicTitle", topicTitle.Trim());
+        selectCommand.Parameters.AddWithValue("@WeekNo", weekNo);
         selectCommand.Parameters.AddWithValue("@ParentTopicID", (object?)parentTopicId ?? DBNull.Value);
 
         var existing = await selectCommand.ExecuteScalarAsync();
@@ -540,12 +546,12 @@ public class TeacherWeeklyContentController : ControllerBase
             return NotFound(new { message = "Offered course not found." });
         }
 
-        if (!await _permissionService.HasPermissionAsync(
+        if (!await _permissionService.HasPermissionForOfferedCourseAsync(
                 dto.TeacherUserId,
-                courseContext.ProgramCourseId,
+                offeredCourseId,
                 TeacherPermissionTypes.UploadWeeklyContent))
         {
-            return BadRequest(new { message = "You do not have permission to upload or edit course content." });
+            return BadRequest(new { message = "You do not have permission to upload or edit course content for this section." });
         }
 
         try
@@ -620,6 +626,16 @@ public class TeacherWeeklyContentController : ControllerBase
             return BadRequest(new { message = "Topic does not belong to this course." });
         }
 
+        var isApproved = await IsTopicOrWeeklyContentApprovedAsync(
+            topicId,
+            courseContext.ProgramCourseId,
+            courseContext.SessionId);
+
+        if (!isApproved)
+        {
+            return BadRequest(new { message = "Weekly content must be approved by HOD before topics can be marked as completed." });
+        }
+
         var topicIds = await GetTopicAndDescendantIdsAsync(topicId);
 
         foreach (var id in topicIds)
@@ -630,7 +646,9 @@ public class TeacherWeeklyContentController : ControllerBase
         return await GetWeeklyContent(offeredCourseId, dto.TeacherUserId);
     }
 
-    // Uploads an Excel file and imports weekly content structure from it
+    // Uploads Excel (.xlsx) and imports week-wise topics/subtopics.
+    // Existing topics are kept; new paths are created alongside them.
+    // PDF outline upload is disabled for now — Excel only.
     [HttpPost("{offeredCourseId:int}/upload")]
     public async Task<ActionResult<UploadWeeklyContentResultDto>> UploadWeeklyContentFile(
         int offeredCourseId,
@@ -641,14 +659,13 @@ public class TeacherWeeklyContentController : ControllerBase
 
         if (file == null || file.Length == 0)
         {
-            return BadRequest(new { message = "Please upload a valid .xlsx file." });
+            return BadRequest(new { message = "Please upload a valid .xlsx Excel file." });
         }
 
-        var extension = Path.GetExtension(file.FileName).ToLower();
-
+        var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
         if (extension != ".xlsx")
         {
-            return BadRequest(new { message = "Only .xlsx files are allowed." });
+            return BadRequest(new { message = "Only .xlsx Excel files are allowed for now." });
         }
 
         var courseContext = await GetOfferedCourseContextAsync(offeredCourseId);
@@ -658,12 +675,12 @@ public class TeacherWeeklyContentController : ControllerBase
             return NotFound(new { message = "Offered course not found." });
         }
 
-        if (!await _permissionService.HasPermissionAsync(
+        if (!await _permissionService.HasPermissionForOfferedCourseAsync(
                 uploadedByUserId,
-                courseContext.ProgramCourseId,
+                offeredCourseId,
                 TeacherPermissionTypes.UploadWeeklyContent))
         {
-            return BadRequest(new { message = "You do not have permission to upload course content." });
+            return BadRequest(new { message = "You do not have permission to upload course content for this section." });
         }
 
         try
@@ -689,19 +706,26 @@ public class TeacherWeeklyContentController : ControllerBase
             return BadRequest(new { message = "Course Contents folder was not found." });
         }
 
+        // Buffer once so save + parse both see the full Excel (IFormFile stream is single-read).
+        using var stream = new MemoryStream();
+        await file.CopyToAsync(stream);
+        if (stream.Length == 0)
+        {
+            return BadRequest(new { message = "The uploaded Excel file is empty." });
+        }
+
+        stream.Position = 0;
         var fileId = await SaveUploadedFileAsync(
             courseContentDirectoryId,
             uploadedByUserId,
-            file,
+            stream,
+            file.FileName,
             "Course Content",
             "Weekly content uploaded and parsed from Excel file.");
 
         result.FileId = fileId;
 
-        using var stream = new MemoryStream();
-        await file.CopyToAsync(stream);
         stream.Position = 0;
-
         using var workbook = new XLWorkbook(stream);
         var worksheet = workbook.Worksheets.FirstOrDefault();
 
@@ -724,6 +748,8 @@ public class TeacherWeeklyContentController : ControllerBase
         }
 
         var lastRow = worksheet.LastRowUsed()?.RowNumber() ?? 1;
+        // Blank WeekNo cells inherit the last non-blank week (template style).
+        int? currentWeekNo = null;
 
         for (var rowNumber = 2; rowNumber <= lastRow; rowNumber++)
         {
@@ -740,11 +766,24 @@ public class TeacherWeeklyContentController : ControllerBase
                 continue;
             }
 
-            if (!int.TryParse(weekText, out var weekNo) || weekNo <= 0)
+            if (!string.IsNullOrWhiteSpace(weekText))
             {
-                result.Errors.Add($"Row {rowNumber}: WeekNo is invalid.");
+                if (!int.TryParse(weekText, out var parsedWeek) || parsedWeek <= 0)
+                {
+                    result.Errors.Add($"Row {rowNumber}: WeekNo is invalid.");
+                    continue;
+                }
+
+                currentWeekNo = parsedWeek;
+            }
+
+            if (currentWeekNo is null or <= 0)
+            {
+                result.Errors.Add($"Row {rowNumber}: WeekNo is missing (fill WeekNo on the first row of each week).");
                 continue;
             }
+
+            var weekNo = currentWeekNo.Value;
 
             if (string.IsNullOrWhiteSpace(topicPath))
             {
@@ -759,6 +798,55 @@ public class TeacherWeeklyContentController : ControllerBase
                 displayOrder = parsedOrder;
             }
 
+            await ImportTopicRowAsync(
+                result,
+                courseContext,
+                weekNo,
+                topicPath,
+                displayOrder,
+                description,
+                cloCodesText,
+                errorPrefix: $"Row {rowNumber}");
+        }
+
+        if (result.CreatedTopics == 0 && result.ExistingTopics == 0 && result.Errors.Count == 0)
+        {
+            return BadRequest(new
+            {
+                message = "No topics were found in the Excel file. Check WeekNo and TopicPath columns.",
+                createdTopics = 0,
+                existingTopics = 0,
+                errors = result.Errors
+            });
+        }
+
+        result.Message = result.Errors.Count == 0
+            ? $"Weekly content uploaded successfully. Created {result.CreatedTopics}, already existed {result.ExistingTopics}."
+            : "Weekly content uploaded with some skipped rows. Check Errors list.";
+
+        return Ok(result);
+    }
+
+    private async Task ImportTopicRowAsync(
+        UploadWeeklyContentResultDto result,
+        OfferedCourseContextDto courseContext,
+        int weekNo,
+        string topicPath,
+        int? displayOrder,
+        string? description,
+        string? cloCodesText,
+        string errorPrefix)
+    {
+        try
+        {
+            var safePath = WeeklyTopicPathHelper.NormalizeTopicPath(topicPath);
+
+            if (string.IsNullOrWhiteSpace(safePath) || !WeeklyTopicPathHelper.IsValidTopicPath(safePath))
+            {
+                result.Errors.Add($"{errorPrefix}: skipped invalid topic path.");
+                return;
+            }
+
             var beforeCount = await CountTopicsAsync(
                 courseContext.ProgramCourseId,
                 courseContext.SessionId);
@@ -767,7 +855,7 @@ public class TeacherWeeklyContentController : ControllerBase
                 courseContext.ProgramCourseId,
                 courseContext.SessionId,
                 weekNo,
-                topicPath,
+                safePath,
                 displayOrder,
                 description);
 
@@ -782,6 +870,11 @@ public class TeacherWeeklyContentController : ControllerBase
             else
             {
                 result.ExistingTopics++;
+            }
+
+            if (string.IsNullOrWhiteSpace(cloCodesText))
+            {
+                return;
             }
 
             var cloCodes = cloCodesText
@@ -804,12 +897,10 @@ public class TeacherWeeklyContentController : ControllerBase
                 }
             }
         }
-
-        result.Message = result.Errors.Count == 0
-            ? "Weekly content uploaded successfully."
-            : "Weekly content uploaded with some skipped rows. Check Errors list.";
-
-        return Ok(result);
+        catch (Exception ex)
+        {
+            result.Errors.Add($"{errorPrefix}: {ex.Message}");
+        }
     }
 
     // Fetches offered course + program context and resolves ProgramCourseId
@@ -896,6 +987,7 @@ public class TeacherWeeklyContentController : ControllerBase
                 t.TopicTitle,
                 t.TopicDescription,
                 t.DisplayOrder,
+                t.ContentStatus,
                 ISNULL(p.IsCompleted, 0) AS IsCompleted
             FROM CourseTopics t
             LEFT JOIN OfferedCourseTopicProgress p
@@ -926,6 +1018,7 @@ public class TeacherWeeklyContentController : ControllerBase
                 TopicTitle = Convert.ToString(reader["TopicTitle"]) ?? "",
                 TopicDescription = reader["TopicDescription"] == DBNull.Value ? null : Convert.ToString(reader["TopicDescription"]),
                 DisplayOrder = reader["DisplayOrder"] == DBNull.Value ? null : Convert.ToInt32(reader["DisplayOrder"]),
+                ContentStatus = reader["ContentStatus"] == DBNull.Value ? null : Convert.ToString(reader["ContentStatus"]),
                 IsCompleted = Convert.ToBoolean(reader["IsCompleted"])
             });
         }
@@ -949,26 +1042,32 @@ public class TeacherWeeklyContentController : ControllerBase
 
         foreach (var root in roots)
         {
-            ApplyParentCompletion(root);
+            ApplyParentCompletion(root, depth: 0);
         }
 
         return roots;
     }
 
     // Recursively marks parent topics completed if all children are completed
-    private static bool ApplyParentCompletion(WeeklyTopicDto topic)
+    private static bool ApplyParentCompletion(WeeklyTopicDto topic, int depth)
     {
+        // Guard against corrupt deep trees (e.g. old bad imports) that stack-overflow JSON.
+        if (depth > 32)
+        {
+            topic.Children.Clear();
+            return topic.IsCompleted;
+        }
+
         if (topic.Children.Count == 0)
         {
             return topic.IsCompleted;
         }
 
-        var childrenCompleted = topic.Children.Select(ApplyParentCompletion).ToList();
+        var childrenCompleted = topic.Children
+            .Select(child => ApplyParentCompletion(child, depth + 1))
+            .ToList();
 
-        if (childrenCompleted.Count > 0 && childrenCompleted.All(x => x))
-        {
-            topic.IsCompleted = true;
-        }
+        topic.IsCompleted = childrenCompleted.Count > 0 && childrenCompleted.All(x => x);
 
         return topic.IsCompleted;
     }
@@ -978,9 +1077,9 @@ public class TeacherWeeklyContentController : ControllerBase
     {
         var leaves = new List<WeeklyTopicDto>();
 
-        void CollectLeaves(WeeklyTopicDto node)
+        void CollectLeaves(WeeklyTopicDto node, int depth)
         {
-            if (node.Children.Count == 0)
+            if (depth > 32 || node.Children.Count == 0)
             {
                 leaves.Add(node);
                 return;
@@ -988,13 +1087,13 @@ public class TeacherWeeklyContentController : ControllerBase
 
             foreach (var child in node.Children)
             {
-                CollectLeaves(child);
+                CollectLeaves(child, depth + 1);
             }
         }
 
         foreach (var root in roots)
         {
-            CollectLeaves(root);
+            CollectLeaves(root, 0);
         }
 
         if (leaves.Count == 0)
@@ -1026,17 +1125,27 @@ public class TeacherWeeklyContentController : ControllerBase
         for (var index = 0; index < parts.Count; index++)
         {
             var isLast = index == parts.Count - 1;
+            var title = WeeklyTopicPathHelper.SanitizeTopicTitle(parts[index]);
+            if (!WeeklyTopicPathHelper.IsValidTopicTitle(title))
+            {
+                continue;
+            }
 
             finalTopicId = await CreateOrGetTopicAsync(
                 programCourseId,
                 sessionId,
                 parentTopicId,
                 weekNo,
-                parts[index],
+                title,
                 isLast ? description : null,
                 isLast ? displayOrder : index + 1);
 
             parentTopicId = finalTopicId;
+        }
+
+        if (finalTopicId <= 0)
+        {
+            throw new InvalidOperationException("No valid topic title in path.");
         }
 
         return finalTopicId;
@@ -1055,18 +1164,21 @@ public class TeacherWeeklyContentController : ControllerBase
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
 
+        // WeekNo is part of identity so Week 1 "Laboratory" ≠ Week 2 "Laboratory".
         var selectCommand = new SqlCommand(@"
             SELECT TopicID
             FROM CourseTopics
             WHERE ProgramCourseID = @ProgramCourseID
             AND SessionID = @SessionID
             AND TopicTitle = @TopicTitle
+            AND WeekNo = @WeekNo
             AND ((@ParentTopicID IS NULL AND ParentTopicID IS NULL) OR ParentTopicID = @ParentTopicID);
         ", connection);
 
         selectCommand.Parameters.AddWithValue("@ProgramCourseID", programCourseId);
         selectCommand.Parameters.AddWithValue("@SessionID", sessionId);
         selectCommand.Parameters.AddWithValue("@TopicTitle", topicTitle);
+        selectCommand.Parameters.AddWithValue("@WeekNo", weekNo);
         selectCommand.Parameters.AddWithValue("@ParentTopicID", (object?)parentTopicId ?? DBNull.Value);
 
         var existing = await selectCommand.ExecuteScalarAsync();
@@ -1173,6 +1285,39 @@ public class TeacherWeeklyContentController : ControllerBase
         command.Parameters.AddWithValue("@SessionID", sessionId);
 
         return Convert.ToInt32(await command.ExecuteScalarAsync()) > 0;
+    }
+
+    // Verifies whether topic or weekly content is approved by HOD
+    private async Task<bool> IsTopicOrWeeklyContentApprovedAsync(
+        int topicId,
+        int programCourseId,
+        int sessionId)
+    {
+        var topic = await _context.CourseTopics
+            .AsNoTracking()
+            .FirstOrDefaultAsync(t =>
+                t.TopicId == topicId &&
+                t.ProgramCourseId == programCourseId &&
+                t.SessionId == sessionId);
+
+        if (topic != null && string.Equals(topic.ContentStatus, ContentStatuses.Approved, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var hasApprovedSubmission = await _contentSubmissionService.HasCurrentApprovedSubmissionAsync(
+            programCourseId,
+            sessionId,
+            ContentSubmissionTypeCodes.WeeklyContent);
+
+        if (hasApprovedSubmission && topic != null &&
+            !string.Equals(topic.ContentStatus, ContentStatuses.Draft, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(topic.ContentStatus, ContentStatuses.Rejected, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return false;
     }
 
     // Gets all descendant topic IDs of a given topic
@@ -1463,7 +1608,13 @@ public class TeacherWeeklyContentController : ControllerBase
     }
 
     // Saves uploaded file into directory and database record
-    private async Task<int> SaveUploadedFileAsync(int directoryId, int uploadedByUserId, IFormFile file, string fileCategory, string? remarks)
+    private async Task<int> SaveUploadedFileAsync(
+        int directoryId,
+        int uploadedByUserId,
+        Stream content,
+        string originalFileName,
+        string fileCategory,
+        string? remarks)
     {
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
@@ -1483,13 +1634,18 @@ public class TeacherWeeklyContentController : ControllerBase
 
         Directory.CreateDirectory(absoluteDirectoryPath);
 
-        var safeFileName = $"{DateTime.Now:yyyyMMddHHmmssfff}_{SanitizeFileName(file.FileName)}";
+        var safeFileName = $"{DateTime.Now:yyyyMMddHHmmssfff}_{SanitizeFileName(originalFileName)}";
         var relativeFilePath = $"{relativeDirectoryPath}/{safeFileName}";
         var absoluteFilePath = GetAbsolutePath(relativeFilePath);
 
+        if (content.CanSeek)
+        {
+            content.Position = 0;
+        }
+
         await using (var fileStream = new FileStream(absoluteFilePath, FileMode.Create))
         {
-            await file.CopyToAsync(fileStream);
+            await content.CopyToAsync(fileStream);
         }
 
         var insertCommand = new SqlCommand(@"

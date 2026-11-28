@@ -19,6 +19,7 @@ public class TeacherSubmissionController : ControllerBase
     private readonly FolderAutoContentService _autoContentService;
     private readonly CourseFolderProvisioningService _folderProvisioning;
     private readonly AssessmentCourseFolderLinkService _assessmentFolderLink;
+    private readonly AssessmentFolderSyncService _assessmentFolderSync;
 
     public TeacherSubmissionController(
         FolderManagementDbContext context,
@@ -27,7 +28,8 @@ public class TeacherSubmissionController : ControllerBase
         FolderDraftStorageService draftStorage,
         FolderAutoContentService autoContentService,
         CourseFolderProvisioningService folderProvisioning,
-        AssessmentCourseFolderLinkService assessmentFolderLink)
+        AssessmentCourseFolderLinkService assessmentFolderLink,
+        AssessmentFolderSyncService assessmentFolderSync)
     {
         _context = context;
         _environment = environment;
@@ -36,6 +38,7 @@ public class TeacherSubmissionController : ControllerBase
         _autoContentService = autoContentService;
         _folderProvisioning = folderProvisioning;
         _assessmentFolderLink = assessmentFolderLink;
+        _assessmentFolderSync = assessmentFolderSync;
         _connectionString = _context.Database.GetConnectionString()
             ?? throw new InvalidOperationException("Database connection string not found.");
     }
@@ -47,7 +50,8 @@ public class TeacherSubmissionController : ControllerBase
     // Retrieves all courses assigned to a specific teacher for submission/folder view
     [HttpGet("teacher/{teacherUserId:int}/courses")]
     public async Task<ActionResult<IEnumerable<TeacherSubmissionCourseDto>>> GetTeacherSubmissionCourses(
-        int teacherUserId)
+        int teacherUserId,
+        [FromQuery] int? programId = null)
     {
         var teacherExists = await _context.Users.AnyAsync(u => u.UserId == teacherUserId);
 
@@ -63,6 +67,8 @@ public class TeacherSubmissionController : ControllerBase
                     .ThenInclude(sess => sess.Program)
             .Include(oc => oc.TeacherUser)
             .Where(oc => oc.TeacherUserId == teacherUserId)
+            .Where(oc => !programId.HasValue || programId.Value <= 0
+                || oc.Section.Session.ProgramId == programId.Value)
             .OrderBy(oc => oc.Course.CourseTitle)
             .ThenBy(oc => oc.Section.SectionName)
             .ToListAsync();
@@ -160,9 +166,9 @@ public class TeacherSubmissionController : ControllerBase
         var programCourseId = await _permissionService.EnsureProgramCourseAsync(
             oc.Section.Session.ProgramId,
             oc.CourseId);
-        var permissions = await _permissionService.GetTeacherFlagsAsync(
+        var permissions = await _permissionService.GetTeacherFlagsForOfferedCourseAsync(
             effectiveTeacherUserId,
-            programCourseId);
+            offeredCourseId);
 
         var folder = await GetCourseFolderInfoByOfferedCourseAsync(offeredCourseId);
         var isLocked = IsFolderLocked(folder?.FolderStatus);
@@ -391,9 +397,9 @@ public class TeacherSubmissionController : ControllerBase
        4. Get files inside one folder
        ========================================================= */
 
-    // Retrieves all files inside a specific directory
+    // Retrieves files and nested assessment buckets inside a specific directory
     [HttpGet("folders/{directoryId:int}/files")]
-    public async Task<ActionResult<IEnumerable<CourseFolderFileDto>>> GetFolderFiles(
+    public async Task<ActionResult<CourseFolderContentsDto>> GetFolderFiles(
         int directoryId,
         [FromQuery] int? offeredCourseId = null)
     {
@@ -414,80 +420,81 @@ public class TeacherSubmissionController : ControllerBase
             }
             else
             {
-                return Ok(_draftStorage.ListFiles(offeredCourseId.Value, templateItemId));
+                return Ok(new CourseFolderContentsDto
+                {
+                    DirectoryId = directoryId,
+                    Files = _draftStorage.ListFiles(offeredCourseId.Value, templateItemId)
+                });
             }
         }
 
-        var files = new List<CourseFolderFileDto>();
-
-        await using var connection = new SqlConnection(_connectionString);
-        await connection.OpenAsync();
-
-        var command = new SqlCommand(@"
-            SELECT
-                FileID,
-                DirectoryID,
-                FileName,
-                FilePath,
-                FileCategory,
-                Remarks,
-                UploadedAt
-            FROM CourseFolderFiles
-            WHERE DirectoryID = @DirectoryID
-            ORDER BY UploadedAt DESC;
-        ", connection);
-
-        command.Parameters.AddWithValue("@DirectoryID", directoryId);
-
-        await using var reader = await command.ExecuteReaderAsync();
-
-        while (await reader.ReadAsync())
+        var directory = await GetDirectoryInfoAsync(directoryId);
+        if (directory == null)
         {
-            files.Add(new CourseFolderFileDto
-            {
-                FileId = Convert.ToInt32(reader["FileID"]),
-                DirectoryId = Convert.ToInt32(reader["DirectoryID"]),
-                FileName = Convert.ToString(reader["FileName"]) ?? "",
-                FilePath = Convert.ToString(reader["FilePath"]) ?? "",
-                FileCategory = Convert.ToString(reader["FileCategory"]) ?? "",
-                Remarks = reader["Remarks"] == DBNull.Value ? null : Convert.ToString(reader["Remarks"]),
-                UploadedAt = Convert.ToDateTime(reader["UploadedAt"])
-            });
+            return NotFound(new { message = "Folder directory not found." });
         }
 
+        var resolvedOfferedCourseId = await GetOfferedCourseIdByDirectoryAsync(directoryId);
+        if (resolvedOfferedCourseId.HasValue
+            && AssessmentFolderLayout.IsAssessmentTemplate(directory.TemplateCode)
+            && directory.ParentDirectoryId == null)
+        {
+            var oc = await _context.OfferedCourses
+                .AsNoTracking()
+                .FirstOrDefaultAsync(x => x.OfferedCourseId == resolvedOfferedCourseId.Value);
+            if (oc != null)
+            {
+                await _assessmentFolderSync.EnsureAssessmentBucketsAsync(
+                    resolvedOfferedCourseId.Value,
+                    oc.TeacherUserId,
+                    directory.TemplateCode);
+            }
+        }
+
+        var childFolders = await ListChildFoldersAsync(directory);
+        var files = await ListDirectoryFilesAsync(directoryId);
         files = await PruneMissingOrJunkFilesAsync(files);
 
-        var directory = await GetDirectoryInfoAsync(directoryId);
-
-        if (directory != null && FolderAutoContentService.IsAutoManagedTemplate(directory.TemplateCode))
+        // Samples: never show individual Best/Average/Worst — only merged Samples Pack.
+        if (string.Equals(directory.TemplateCode, "i", StringComparison.OrdinalIgnoreCase))
         {
-            var resolvedOfferedCourseId = await GetOfferedCourseIdByDirectoryAsync(directoryId);
+            files = files
+                .Where(f => !AssessmentFolderLayout.IsIndividualSampleCategory(f.FileCategory))
+                .ToList();
+        }
 
-            if (resolvedOfferedCourseId.HasValue)
+        if (FolderAutoContentService.IsAutoManagedTemplate(directory.TemplateCode)
+            && resolvedOfferedCourseId.HasValue)
+        {
+            var oc = await _context.OfferedCourses
+                .FirstOrDefaultAsync(x => x.OfferedCourseId == resolvedOfferedCourseId.Value);
+
+            if (oc != null)
             {
-                var oc = await _context.OfferedCourses
-                    .FirstOrDefaultAsync(x => x.OfferedCourseId == resolvedOfferedCourseId.Value);
+                var preview = await _autoContentService.GetPreviewForTemplateAsync(
+                    resolvedOfferedCourseId.Value,
+                    oc.TeacherUserId,
+                    directory.TemplateCode);
 
-                if (oc != null)
+                foreach (var file in files.Where(file =>
+                             string.Equals(
+                                 file.Remarks,
+                                 FolderAutoContentService.AutoGeneratedRemark,
+                                 StringComparison.OrdinalIgnoreCase)))
                 {
-                    var preview = await _autoContentService.GetPreviewForTemplateAsync(
-                        resolvedOfferedCourseId.Value,
-                        oc.TeacherUserId,
-                        directory.TemplateCode);
-
-                    foreach (var file in files.Where(file =>
-                                 string.Equals(
-                                     file.Remarks,
-                                     FolderAutoContentService.AutoGeneratedRemark,
-                                     StringComparison.OrdinalIgnoreCase)))
-                    {
-                        file.ContentPreview = preview;
-                    }
+                    file.ContentPreview = preview;
                 }
             }
         }
 
-        return Ok(files);
+        return Ok(new CourseFolderContentsDto
+        {
+            DirectoryId = directory.DirectoryId,
+            DirectoryName = directory.DirectoryName,
+            TemplateCode = directory.TemplateCode,
+            Folders = childFolders,
+            Files = files
+        });
     }
 
     /* =========================================================
@@ -528,6 +535,12 @@ public class TeacherSubmissionController : ControllerBase
         }
 
         var allowedCategories = GetAllowedCategoriesForTemplateCode(directory.TemplateCode);
+        if (directory.ParentDirectoryId != null)
+        {
+            allowedCategories = AssessmentFolderLayout
+                .CategoriesForBucket(directory.TemplateCode, directory.DirectoryName, allowedCategories)
+                .ToList();
+        }
 
         if (!allowedCategories.Contains(fileCategory))
         {
@@ -555,12 +568,27 @@ public class TeacherSubmissionController : ControllerBase
             return BadRequest(new { message = "You do not have permission to upload this file type." });
         }
 
-        var absoluteDirectoryPath = GetAbsolutePath(directory.DirectoryPath);
+        var targetDirectoryId = directoryId;
+        var targetDirectoryPath = directory.DirectoryPath;
+        if (AssessmentFolderLayout.IsAssessmentTemplate(directory.TemplateCode)
+            && directory.ParentDirectoryId == null)
+        {
+            var bucket = AssessmentFolderLayout.ResolveBucket(fileCategory);
+            var bucketDir = await _assessmentFolderSync.EnsureBucketDirectoryAsync(
+                resolvedOfferedCourseId.Value,
+                uploadedByUserId,
+                directory.TemplateCode,
+                bucket);
+            targetDirectoryId = bucketDir.DirectoryId;
+            targetDirectoryPath = bucketDir.DirectoryPath;
+        }
+
+        var absoluteDirectoryPath = GetAbsolutePath(targetDirectoryPath);
         Directory.CreateDirectory(absoluteDirectoryPath);
 
         var safeOriginalName = SanitizeFileName(file.FileName);
         var safeFileName = $"{DateTime.Now:yyyyMMddHHmmssfff}_{safeOriginalName}";
-        var relativeFilePath = $"{directory.DirectoryPath}/{safeFileName}";
+        var relativeFilePath = $"{targetDirectoryPath}/{safeFileName}";
         var absoluteFilePath = GetAbsolutePath(relativeFilePath);
 
         await using (var stream = new FileStream(absoluteFilePath, FileMode.Create))
@@ -596,7 +624,7 @@ public class TeacherSubmissionController : ControllerBase
                 );
             ", connection);
 
-            command.Parameters.AddWithValue("@DirectoryID", directoryId);
+            command.Parameters.AddWithValue("@DirectoryID", targetDirectoryId);
             command.Parameters.AddWithValue("@UploadedByUserID", uploadedByUserId);
             command.Parameters.AddWithValue("@FileName", safeFileName);
             command.Parameters.AddWithValue("@FilePath", relativeFilePath);
@@ -615,7 +643,7 @@ public class TeacherSubmissionController : ControllerBase
         return Ok(new FolderUploadResultDto
         {
             Message = "File uploaded successfully.",
-            DirectoryId = directoryId,
+            DirectoryId = targetDirectoryId,
             FileId = fileId,
             FileName = safeFileName,
             FileCategory = fileCategory,
@@ -1169,21 +1197,18 @@ public class TeacherSubmissionController : ControllerBase
                 t.SortOrder,
                 d.DirectoryName,
                 d.DirectoryPath,
-                COUNT(f.FileID) AS FileCount
+                (
+                    SELECT COUNT(*)
+                    FROM CourseFolderFiles f
+                    INNER JOIN CourseFolderDirectories fd ON fd.DirectoryID = f.DirectoryID
+                    WHERE fd.DirectoryID = d.DirectoryID
+                       OR fd.ParentDirectoryID = d.DirectoryID
+                ) AS FileCount
             FROM CourseFolderDirectories d
             LEFT JOIN CourseFolderTemplateItems t
                 ON t.TemplateItemID = d.TemplateItemID
-            LEFT JOIN CourseFolderFiles f
-                ON f.DirectoryID = d.DirectoryID
             WHERE d.CourseFolderID = @CourseFolderID
-            GROUP BY
-                d.DirectoryID,
-                d.TemplateItemID,
-                t.TemplateCode,
-                t.FolderItemName,
-                t.SortOrder,
-                d.DirectoryName,
-                d.DirectoryPath
+              AND d.ParentDirectoryID IS NULL
             ORDER BY COALESCE(t.SortOrder, 1000), d.DirectoryName;
         ", connection);
 
@@ -1409,14 +1434,19 @@ public class TeacherSubmissionController : ControllerBase
             SELECT
                 d.DirectoryID,
                 d.CourseFolderID,
-                d.TemplateItemID,
-                t.TemplateCode,
-                t.FolderItemName,
+                d.ParentDirectoryID,
+                COALESCE(d.TemplateItemID, p.TemplateItemID) AS TemplateItemID,
+                COALESCE(t.TemplateCode, pt.TemplateCode) AS TemplateCode,
+                COALESCE(t.FolderItemName, pt.FolderItemName, d.DirectoryName) AS FolderItemName,
                 d.DirectoryName,
                 d.DirectoryPath
             FROM CourseFolderDirectories d
-            INNER JOIN CourseFolderTemplateItems t
+            LEFT JOIN CourseFolderTemplateItems t
                 ON t.TemplateItemID = d.TemplateItemID
+            LEFT JOIN CourseFolderDirectories p
+                ON p.DirectoryID = d.ParentDirectoryID
+            LEFT JOIN CourseFolderTemplateItems pt
+                ON pt.TemplateItemID = p.TemplateItemID
             WHERE d.DirectoryID = @DirectoryID;
         ", connection);
 
@@ -1433,12 +1463,135 @@ public class TeacherSubmissionController : ControllerBase
         {
             DirectoryId = Convert.ToInt32(reader["DirectoryID"]),
             CourseFolderId = Convert.ToInt32(reader["CourseFolderID"]),
-            TemplateItemId = Convert.ToInt32(reader["TemplateItemID"]),
+            ParentDirectoryId = reader["ParentDirectoryID"] == DBNull.Value
+                ? null
+                : Convert.ToInt32(reader["ParentDirectoryID"]),
+            TemplateItemId = reader["TemplateItemID"] == DBNull.Value
+                ? 0
+                : Convert.ToInt32(reader["TemplateItemID"]),
             TemplateCode = Convert.ToString(reader["TemplateCode"]) ?? "",
             FolderItemName = Convert.ToString(reader["FolderItemName"]) ?? "",
             DirectoryName = Convert.ToString(reader["DirectoryName"]) ?? "",
             DirectoryPath = Convert.ToString(reader["DirectoryPath"]) ?? ""
         };
+    }
+
+    private async Task<List<CourseFolderFileDto>> ListDirectoryFilesAsync(int directoryId)
+    {
+        var files = new List<CourseFolderFileDto>();
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+
+        var command = new SqlCommand(@"
+            SELECT
+                FileID,
+                DirectoryID,
+                FileName,
+                FilePath,
+                FileCategory,
+                Remarks,
+                UploadedAt
+            FROM CourseFolderFiles
+            WHERE DirectoryID = @DirectoryID
+            ORDER BY UploadedAt DESC;
+        ", connection);
+        command.Parameters.AddWithValue("@DirectoryID", directoryId);
+
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            files.Add(new CourseFolderFileDto
+            {
+                FileId = Convert.ToInt32(reader["FileID"]),
+                DirectoryId = Convert.ToInt32(reader["DirectoryID"]),
+                FileName = Convert.ToString(reader["FileName"]) ?? "",
+                FilePath = Convert.ToString(reader["FilePath"]) ?? "",
+                FileCategory = Convert.ToString(reader["FileCategory"]) ?? "",
+                Remarks = reader["Remarks"] == DBNull.Value ? null : Convert.ToString(reader["Remarks"]),
+                UploadedAt = Convert.ToDateTime(reader["UploadedAt"])
+            });
+        }
+
+        return files;
+    }
+
+    private async Task<List<CourseFolderItemDto>> ListChildFoldersAsync(DirectoryInfoDto parent)
+    {
+        if (!AssessmentFolderLayout.IsAssessmentTemplate(parent.TemplateCode)
+            || parent.ParentDirectoryId != null)
+        {
+            return [];
+        }
+
+        var parentCategories = GetAllowedCategoriesForTemplateCode(parent.TemplateCode);
+        var children = new List<CourseFolderItemDto>();
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+
+        var command = new SqlCommand(@"
+            SELECT
+                d.DirectoryID,
+                d.DirectoryName,
+                d.DirectoryPath,
+                COUNT(CASE
+                    WHEN f.FileID IS NULL THEN NULL
+                    WHEN f.FileCategory LIKE '% Best Sample'
+                      OR f.FileCategory LIKE '% Average Sample'
+                      OR f.FileCategory LIKE '% Worst Sample'
+                    THEN NULL
+                    ELSE f.FileID
+                END) AS FileCount
+            FROM CourseFolderDirectories d
+            LEFT JOIN CourseFolderFiles f ON f.DirectoryID = d.DirectoryID
+            WHERE d.ParentDirectoryID = @ParentDirectoryID
+              AND d.DirectoryName <> @StagingName
+            GROUP BY d.DirectoryID, d.DirectoryName, d.DirectoryPath
+            ORDER BY
+                CASE d.DirectoryName
+                    WHEN 'Exams' THEN 1
+                    WHEN 'Projects &Assignment' THEN 2
+                    WHEN 'Quizes' THEN 3
+                    ELSE 9
+                END,
+                d.DirectoryName;
+        ", connection);
+        command.Parameters.AddWithValue("@ParentDirectoryID", parent.DirectoryId);
+        command.Parameters.AddWithValue("@StagingName", AssessmentFolderLayout.SampleStagingFolderName);
+
+        await using var reader = await command.ExecuteReaderAsync();
+        var sort = 1;
+        while (await reader.ReadAsync())
+        {
+            var name = Convert.ToString(reader["DirectoryName"]) ?? "";
+            if (name.StartsWith('_'))
+            {
+                continue;
+            }
+
+            var categories = AssessmentFolderLayout
+                .CategoriesForBucket(parent.TemplateCode, name, parentCategories)
+                .Where(c => !AssessmentFolderLayout.IsIndividualSampleCategory(c))
+                .ToList();
+            children.Add(new CourseFolderItemDto
+            {
+                DirectoryId = Convert.ToInt32(reader["DirectoryID"]),
+                TemplateItemId = parent.TemplateItemId,
+                TemplateCode = parent.TemplateCode,
+                FolderItemName = name,
+                DirectoryName = name,
+                DirectoryPath = Convert.ToString(reader["DirectoryPath"]) ?? "",
+                SortOrder = sort++,
+                FileCount = Convert.ToInt32(reader["FileCount"]),
+                CanUpload = true,
+                AllowedFileCategories = categories,
+                UploadedFileCount = Convert.ToInt32(reader["FileCount"]),
+                IsCustom = false,
+                IsAutoManaged = false
+            });
+        }
+
+        return children;
     }
 
     // Retrieves file metadata from database
@@ -1511,16 +1664,21 @@ public class TeacherSubmissionController : ControllerBase
 
         var command = new SqlCommand(@"
             SELECT
-                t.TemplateCode,
+                COALESCE(t.TemplateCode, pt.TemplateCode) AS TemplateCode,
                 f.FileCategory,
                 COUNT(f.FileID) AS FileCount
             FROM CourseFolderDirectories d
-            INNER JOIN CourseFolderTemplateItems t
+            LEFT JOIN CourseFolderTemplateItems t
                 ON t.TemplateItemID = d.TemplateItemID
-            LEFT JOIN CourseFolderFiles f
+            LEFT JOIN CourseFolderDirectories p
+                ON p.DirectoryID = d.ParentDirectoryID
+            LEFT JOIN CourseFolderTemplateItems pt
+                ON pt.TemplateItemID = p.TemplateItemID
+            INNER JOIN CourseFolderFiles f
                 ON f.DirectoryID = d.DirectoryID
             WHERE d.CourseFolderID = @CourseFolderID
-            GROUP BY t.TemplateCode, f.FileCategory;
+              AND COALESCE(t.TemplateCode, pt.TemplateCode) IS NOT NULL
+            GROUP BY COALESCE(t.TemplateCode, pt.TemplateCode), f.FileCategory;
         ", connection);
 
         command.Parameters.AddWithValue("@CourseFolderID", courseFolderId);
@@ -1762,6 +1920,10 @@ public class TeacherSubmissionController : ControllerBase
 
             "i" => new List<string>
             {
+                "Assignment Samples Pack",
+                "Quiz Samples Pack",
+                "Mid Exam Samples Pack",
+                "Final Exam Samples Pack",
                 "Assignment Best Sample",
                 "Assignment Average Sample",
                 "Assignment Worst Sample",
@@ -1815,6 +1977,7 @@ public class TeacherSubmissionController : ControllerBase
                 on directory.CourseFolderId equals folder.CourseFolderId
             where folder.OfferedCourseId == offeredCourseId
                 && directory.TemplateItemId == templateItemId
+                && directory.ParentDirectoryId == null
             select (int?)directory.DirectoryId
         ).FirstOrDefaultAsync();
     }
@@ -2081,6 +2244,7 @@ public class TeacherSubmissionController : ControllerBase
     {
         public int DirectoryId { get; set; }
         public int CourseFolderId { get; set; }
+        public int? ParentDirectoryId { get; set; }
         public int TemplateItemId { get; set; }
         public string TemplateCode { get; set; } = string.Empty;
         public string FolderItemName { get; set; } = string.Empty;

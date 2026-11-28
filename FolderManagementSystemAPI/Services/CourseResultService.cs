@@ -871,28 +871,40 @@ public class CourseResultService
                 return (false, "Attendance % must be between 0 and 100.", null);
             }
 
-            if (entry.LabTaskObtained is < 0)
+            if (entry.LabTaskObtained is decimal labGot)
             {
-                return (false, "Lab task marks cannot be negative.", null);
+                if (labGot < 0)
+                {
+                    return (false, "Lab task marks cannot be negative.", null);
+                }
+
+                if (sheet.LabTaskMax > 0 && labGot > sheet.LabTaskMax + 0.01m)
+                {
+                    return (false, $"Lab task marks cannot exceed {sheet.LabTaskMax:0.##}.", null);
+                }
+
+                if (sheet.LabTaskMax <= 0 && labGot > 0)
+                {
+                    return (false, "Lab task marks are not configured for this course.", null);
+                }
             }
 
-            if (sheet.LabTaskMax > 0 &&
-                entry.LabTaskObtained is decimal labGot &&
-                labGot > sheet.LabTaskMax + 0.01m)
+            if (entry.ProjectObtained is decimal projGot)
             {
-                return (false, $"Lab task marks cannot exceed {sheet.LabTaskMax:0.##}.", null);
-            }
+                if (projGot < 0)
+                {
+                    return (false, "Project marks cannot be negative.", null);
+                }
 
-            if (entry.ProjectObtained is < 0)
-            {
-                return (false, "Project marks cannot be negative.", null);
-            }
+                if (sheet.ProjectMax > 0 && projGot > sheet.ProjectMax + 0.01m)
+                {
+                    return (false, $"Project marks cannot exceed {sheet.ProjectMax:0.##}.", null);
+                }
 
-            if (sheet.ProjectMax > 0 &&
-                entry.ProjectObtained is decimal projGot &&
-                projGot > sheet.ProjectMax + 0.01m)
-            {
-                return (false, $"Project marks cannot exceed {sheet.ProjectMax:0.##}.", null);
+                if (sheet.ProjectMax <= 0 && projGot > 0)
+                {
+                    return (false, "Project marks are not configured for this course.", null);
+                }
             }
 
             foreach (var col in sheet.ExtraColumns)

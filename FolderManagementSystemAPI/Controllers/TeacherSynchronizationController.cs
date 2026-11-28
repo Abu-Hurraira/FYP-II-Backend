@@ -399,36 +399,8 @@ public class TeacherSynchronizationController : ControllerBase
         return map;
     }
 
-    // True when this topic or any ancestor is marked complete for the section.
-    // Needed because teachers often tick a parent/week topic; Common/Gaps use leaves only.
-    private static bool IsCompletedIncludingAncestors(
-        int offeredCourseId,
-        int topicId,
-        Dictionary<string, bool> progressMap,
-        Dictionary<int, int?> parentByTopicId)
-    {
-        var currentId = topicId;
-        var guard = 0;
-
-        while (guard++ < 64)
-        {
-            if (progressMap.TryGetValue($"{offeredCourseId}|{currentId}", out var completed) && completed)
-            {
-                return true;
-            }
-
-            if (!parentByTopicId.TryGetValue(currentId, out var parentId) || parentId == null)
-            {
-                return false;
-            }
-
-            currentId = parentId.Value;
-        }
-
-        return false;
-    }
-
-    // Builds matrix representation of topic completion across all teachers
+    // Builds matrix representation of topic completion across all teachers.
+    // Each leaf topic reflects its own completion status directly.
     private static List<SyncMatrixRowDto> BuildMatrix(
         List<TopicInfo> topics,
         List<SyncTeacherColumnDto> teachers,
@@ -448,11 +420,7 @@ public class TeacherSynchronizationController : ControllerBase
 
             foreach (var teacher in teachers)
             {
-                var completed = IsCompletedIncludingAncestors(
-                    teacher.OfferedCourseId,
-                    topic.TopicId,
-                    progressMap,
-                    parentByTopicId);
+                progressMap.TryGetValue($"{teacher.OfferedCourseId}|{topic.TopicId}", out var completed);
 
                 row.Statuses.Add(new SyncTopicStatusDto
                 {

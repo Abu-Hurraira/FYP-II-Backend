@@ -1,6 +1,8 @@
 using FolderManagementSystemAPI.DTOs;
+using FolderManagementSystemAPI.Models;
 using FolderManagementSystemAPI.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Controllers;
 
@@ -9,10 +11,17 @@ namespace FolderManagementSystemAPI.Controllers;
 public class ContentSubmissionController : ControllerBase
 {
     private readonly ContentSubmissionService _contentSubmissionService;
+    private readonly FolderManagementDbContext _context;
+    private readonly NotificationService _notificationService;
 
-    public ContentSubmissionController(ContentSubmissionService contentSubmissionService)
+    public ContentSubmissionController(
+        ContentSubmissionService contentSubmissionService,
+        FolderManagementDbContext context,
+        NotificationService notificationService)
     {
         _contentSubmissionService = contentSubmissionService;
+        _context = context;
+        _notificationService = notificationService;
     }
 
     [HttpGet("program-course/{programCourseId:int}/status")]
@@ -46,6 +55,29 @@ public class ContentSubmissionController : ControllerBase
         try
         {
             var result = await _contentSubmissionService.SubmitForReviewAsync(programCourseId, dto);
+
+            var courseInfo = await (
+                from pc in _context.AcademicProgramCourses.AsNoTracking()
+                join course in _context.Courses.AsNoTracking() on pc.CourseId equals course.CourseId
+                where pc.ProgramCourseId == programCourseId
+                select new { course.CourseTitle, course.CourseCode }).FirstOrDefaultAsync();
+
+            var courseTitle = courseInfo?.CourseTitle ?? "course";
+            var contentTypeName = dto.ContentTypeCode switch
+            {
+                ContentSubmissionTypeCodes.WeeklyContent => "Weekly content",
+                ContentSubmissionTypeCodes.Clos => "CLOs",
+                ContentSubmissionTypeCodes.CloPloMapping => "CLO-PLO mapping",
+                ContentSubmissionTypeCodes.CloTaskMapping => "CLO-Task mapping",
+                _ => dto.ContentTypeCode
+            };
+
+            await _notificationService.NotifyHodUsersAsync(
+                $"{contentTypeName} submitted for review",
+                $"{contentTypeName} for {courseTitle} was submitted and awaits HOD approval.",
+                dto.ContentTypeCode,
+                result.SubmissionId);
+
             return Ok(result);
         }
         catch (InvalidOperationException ex)

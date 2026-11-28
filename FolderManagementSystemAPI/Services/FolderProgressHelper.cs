@@ -53,6 +53,24 @@ public static class FolderProgressHelper
             }
         }
 
+        void AddSamplePack(string packCategory, string legacyBestCategory)
+        {
+            var current = Count(counts, templateCode, packCategory)
+                + Count(counts, templateCode, legacyBestCategory);
+            categories.Add(new FolderCategoryProgressDto
+            {
+                Category = packCategory,
+                Required = 1,
+                Uploaded = current
+            });
+            required += 1;
+            uploaded += Math.Min(current, 1);
+            if (current < 1)
+            {
+                isComplete = false;
+            }
+        }
+
         switch (templateCode.ToLowerInvariant())
         {
             case "g":
@@ -68,18 +86,11 @@ public static class FolderProgressHelper
                 AddCategory("Final Exam Solution", 1);
                 break;
             case "i":
-                AddCategory("Assignment Best Sample", 1);
-                AddCategory("Assignment Average Sample", 1);
-                AddCategory("Assignment Worst Sample", 1);
-                AddCategory("Quiz Best Sample", 1);
-                AddCategory("Quiz Average Sample", 1);
-                AddCategory("Quiz Worst Sample", 1);
-                AddCategory("Mid Exam Best Sample", 1);
-                AddCategory("Mid Exam Average Sample", 1);
-                AddCategory("Mid Exam Worst Sample", 1);
-                AddCategory("Final Exam Best Sample", 1);
-                AddCategory("Final Exam Average Sample", 1);
-                AddCategory("Final Exam Worst Sample", 1);
+                // Merged pack (auto/manual) satisfies the type; legacy Best also counts.
+                AddSamplePack("Assignment Samples Pack", "Assignment Best Sample");
+                AddSamplePack("Quiz Samples Pack", "Quiz Best Sample");
+                AddSamplePack("Mid Exam Samples Pack", "Mid Exam Best Sample");
+                AddSamplePack("Final Exam Samples Pack", "Final Exam Best Sample");
                 break;
             default:
                 var defaultCategory = GetDefaultCategoryForTemplate(templateCode);
@@ -146,18 +157,18 @@ public static class FolderProgressHelper
         RequireMinimum("h", "Solutions", "Mid Exam Solution", 1);
         RequireMinimum("h", "Solutions", "Final Exam Solution", 1);
 
-        RequireAtLeastOne("i", "Samples", "Assignment Best Sample");
-        RequireAtLeastOne("i", "Samples", "Assignment Average Sample");
-        RequireAtLeastOne("i", "Samples", "Assignment Worst Sample");
-        RequireAtLeastOne("i", "Samples", "Quiz Best Sample");
-        RequireAtLeastOne("i", "Samples", "Quiz Average Sample");
-        RequireAtLeastOne("i", "Samples", "Quiz Worst Sample");
-        RequireAtLeastOne("i", "Samples", "Mid Exam Best Sample");
-        RequireAtLeastOne("i", "Samples", "Mid Exam Average Sample");
-        RequireAtLeastOne("i", "Samples", "Mid Exam Worst Sample");
-        RequireAtLeastOne("i", "Samples", "Final Exam Best Sample");
-        RequireAtLeastOne("i", "Samples", "Final Exam Average Sample");
-        RequireAtLeastOne("i", "Samples", "Final Exam Worst Sample");
+        void RequireSamplePack(string packCategory, string legacyBestCategory)
+        {
+            if (Count(counts, "i", packCategory) + Count(counts, "i", legacyBestCategory) < 1)
+            {
+                missing.Add($"i-Samples: missing {packCategory}.");
+            }
+        }
+
+        RequireSamplePack("Assignment Samples Pack", "Assignment Best Sample");
+        RequireSamplePack("Quiz Samples Pack", "Quiz Best Sample");
+        RequireSamplePack("Mid Exam Samples Pack", "Mid Exam Best Sample");
+        RequireSamplePack("Final Exam Samples Pack", "Final Exam Best Sample");
 
         RequireAtLeastOne("j", "Marks Distribution and Grading", "Marks Distribution and Grading");
         RequireAtLeastOne("k", "Result", "Result");

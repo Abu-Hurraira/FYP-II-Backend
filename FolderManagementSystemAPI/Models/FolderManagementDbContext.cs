@@ -667,7 +667,9 @@ public partial class FolderManagementDbContext : DbContext
         {
             entity.HasKey(e => e.TopicId).HasName("PK__CourseTo__022E0F7D90057FFE");
 
-            entity.HasIndex(e => new { e.ProgramCourseId, e.SessionId, e.ParentTopicId, e.TopicTitle }, "UQ_CourseTopics_Session")
+            entity.HasIndex(
+                    e => new { e.ProgramCourseId, e.SessionId, e.ParentTopicId, e.WeekNo, e.TopicTitle },
+                    "UQ_CourseTopics_Session")
                 .IsUnique()
                 .HasFilter("[SessionID] IS NOT NULL");
 

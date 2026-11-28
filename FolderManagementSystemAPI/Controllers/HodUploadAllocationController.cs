@@ -137,33 +137,20 @@ public class HodUploadAllocationController : ControllerBase
         }
 
         var effectiveTeacherId = teacherUserId is > 0 ? teacherUserId.Value : context.TeacherUserId;
-        var saved = await _context.HodUploadAllocations
-            .AsNoTracking()
-            .FirstOrDefaultAsync(x => x.OfferedCourseId == offeredCourseId);
-
-        HodUploadAllocationFlagsDto row;
-        if (saved != null)
-        {
-            row = MapSaved(saved);
-        }
-        else
-        {
-            var flags = await _permissionService.GetTeacherFlagsAsync(effectiveTeacherId, context.ProgramCourseId);
-            row = MapFlags(flags);
-        }
-
-        var configured = row.Clos || row.CloPloMapping || row.CloTaskMapping || row.Mid || row.Final || row.FolderTemplate;
+        var flags = await _permissionService.GetTeacherFlagsForOfferedCourseAsync(effectiveTeacherId, offeredCourseId);
+        var configured = flags.CanManageClos || flags.CanManageCloPloMapping || flags.CanManageCloTaskMapping
+                         || flags.CanUploadMidExamQuestions || flags.CanUploadFinalExamQuestions || flags.CanUploadWeeklyContent;
 
         return Ok(new
         {
             offeredCourseId,
             configured,
-            clos = row.Clos,
-            cloPloMapping = row.CloPloMapping,
-            cloTaskMapping = row.CloTaskMapping,
-            mid = row.Mid,
-            final = row.Final,
-            folderTemplate = row.FolderTemplate,
+            clos = flags.CanManageClos,
+            cloPloMapping = flags.CanManageCloPloMapping,
+            cloTaskMapping = flags.CanManageCloTaskMapping,
+            mid = flags.CanUploadMidExamQuestions,
+            final = flags.CanUploadFinalExamQuestions,
+            folderTemplate = flags.CanUploadWeeklyContent,
             isAllocatedTeacher = configured && effectiveTeacherId == context.TeacherUserId
         });
     }

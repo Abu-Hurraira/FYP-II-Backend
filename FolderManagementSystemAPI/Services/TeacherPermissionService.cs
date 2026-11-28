@@ -383,28 +383,68 @@ public class TeacherPermissionService
         };
     }
 
-    public async Task<bool> HasPermissionForOfferedCourseAsync(
+    public async Task<TeacherPermissionFlagsDto> GetTeacherFlagsForOfferedCourseAsync(
         int teacherUserId,
-        int offeredCourseId,
-        string permissionType)
+        int offeredCourseId)
     {
         var context = await GetOfferedCourseContextAsync(offeredCourseId);
 
         if (context == null)
         {
-            return false;
+            return new TeacherPermissionFlagsDto();
         }
 
-        var allocation = await _context.HodUploadAllocations
-            .AsNoTracking()
-            .FirstOrDefaultAsync(x => x.OfferedCourseId == offeredCourseId);
-
-        if (allocation != null && context.TeacherUserId == teacherUserId)
+        var hasAnyAllocations = await _context.HodUploadAllocations.AsNoTracking().AnyAsync();
+        if (hasAnyAllocations)
         {
-            return AllocationAllows(allocation, permissionType);
+            var allocation = await _context.HodUploadAllocations
+                .AsNoTracking()
+                .FirstOrDefaultAsync(x => x.OfferedCourseId == offeredCourseId);
+
+            if (allocation != null && context.TeacherUserId == teacherUserId)
+            {
+                return new TeacherPermissionFlagsDto
+                {
+                    CanManageClos = allocation.Clos || allocation.FolderTemplate,
+                    CanUploadWeeklyContent = allocation.FolderTemplate || allocation.Clos,
+                    CanUploadMidExamQuestions = allocation.Mid,
+                    CanUploadFinalExamQuestions = allocation.Final,
+                    CanManageCloPloMapping = allocation.CloPloMapping,
+                    CanManageCloTaskMapping = allocation.CloTaskMapping
+                };
+            }
+
+            return new TeacherPermissionFlagsDto();
         }
 
-        return await HasPermissionAsync(teacherUserId, context.ProgramCourseId, permissionType);
+        // When no allocations exist in the system, fall back to Section A defaults
+        if (context.TeacherUserId == teacherUserId && IsSectionA(context.SectionName))
+        {
+            return await GetTeacherFlagsAsync(teacherUserId, context.ProgramCourseId);
+        }
+
+        return new TeacherPermissionFlagsDto();
+    }
+
+    public async Task<bool> HasPermissionForOfferedCourseAsync(
+        int teacherUserId,
+        int offeredCourseId,
+        string permissionType)
+    {
+        var flags = await GetTeacherFlagsForOfferedCourseAsync(teacherUserId, offeredCourseId);
+        return permissionType switch
+        {
+            TeacherPermissionTypes.ManageClos => flags.CanManageClos,
+            TeacherPermissionTypes.UploadWeeklyContent => flags.CanUploadWeeklyContent,
+            TeacherPermissionTypes.LegacyUploadCourseContent => flags.CanUploadWeeklyContent,
+            TeacherPermissionTypes.UploadMidExamQuestions => flags.CanUploadMidExamQuestions,
+            TeacherPermissionTypes.UploadFinalExamQuestions => flags.CanUploadFinalExamQuestions,
+            TeacherPermissionTypes.LegacyUploadExamQuestions =>
+                flags.CanUploadMidExamQuestions || flags.CanUploadFinalExamQuestions,
+            TeacherPermissionTypes.ManageCloPloMapping => flags.CanManageCloPloMapping,
+            TeacherPermissionTypes.ManageCloTaskMapping => flags.CanManageCloTaskMapping,
+            _ => false
+        };
     }
 
     public static bool AllocationAllows(HodUploadAllocation allocation, string permissionType)
@@ -975,7 +1015,8 @@ public class TeacherPermissionService
             ProgramCourseId = programCourseId,
             ProgramId = offeredCourse.Section.Session.ProgramId,
             CourseId = offeredCourse.CourseId,
-            TeacherUserId = offeredCourse.TeacherUserId
+            TeacherUserId = offeredCourse.TeacherUserId,
+            SectionName = offeredCourse.Section?.SectionName ?? string.Empty
         };
     }
 
@@ -1019,5 +1060,6 @@ public class TeacherPermissionService
         public int ProgramId { get; set; }
         public int CourseId { get; set; }
         public int TeacherUserId { get; set; }
+        public string SectionName { get; set; } = string.Empty;
     }
 }

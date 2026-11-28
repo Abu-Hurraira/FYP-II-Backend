@@ -296,3 +296,57 @@ public class StudentPloResultsDto
     public List<StudentPloResultRowDto> Students { get; set; } = new();
     public List<string> Warnings { get; set; } = new();
 }
+
+public class StudentProgramPloSummaryDto
+{
+    public CloAttainmentStudentDto Student { get; set; } = new();
+    public int ProgramId { get; set; }
+    public string ProgramCode { get; set; } = string.Empty;
+    public string ProgramName { get; set; } = string.Empty;
+    public string SectionName { get; set; } = string.Empty;
+    public decimal FailThresholdPercent { get; set; } = 50m;
+    public List<StudentPloItemDto> Plos { get; set; } = new();
+    public List<string> Warnings { get; set; } = new();
+}
+
+public class StudentPloItemDto
+{
+    public int PloId { get; set; }
+    public string PloCode { get; set; } = string.Empty;
+    public string PloDescription { get; set; } = string.Empty;
+    public decimal Obtained { get; set; }
+    public decimal Maximum { get; set; }
+    public decimal? Percentage { get; set; }
+    public bool Failed { get; set; }
+    public int CourseCount { get; set; }
+    public List<string> FailedClos { get; set; } = new();
+    public string AlertMessage { get; set; } = string.Empty;
+    public List<StudentPloCourseScoreDto> Courses { get; set; } = new();
+}
+
+public class StudentPloCourseScoreDto
+{
+    public int OfferedCourseId { get; set; }
+    public int CourseId { get; set; }
+    public string CourseCode { get; set; } = string.Empty;
+    public string CourseTitle { get; set; } = string.Empty;
+    public string SectionName { get; set; } = string.Empty;
+    public string TeacherName { get; set; } = string.Empty;
+    public decimal Obtained { get; set; }
+    public decimal Maximum { get; set; }
+    public decimal? Percentage { get; set; }
+    public bool Failed { get; set; }
+    public List<StudentPloCloScoreDto> Clos { get; set; } = new();
+}
+
+public class StudentPloCloScoreDto
+{
+    public int CloId { get; set; }
+    public string CloCode { get; set; } = string.Empty;
+    public string CloDescription { get; set; } = string.Empty;
+    public decimal Obtained { get; set; }
+    public decimal Maximum { get; set; }
+    public decimal? Percentage { get; set; }
+    public bool Failed { get; set; }
+}
+

@@ -20,12 +20,37 @@ public class NotificationService
         string type,
         int? relatedId = null)
     {
+        var normalizedType = string.IsNullOrWhiteSpace(type) ? null : type.Trim();
+        var normalizedTitle = title?.Trim() ?? string.Empty;
+        var normalizedMessage = message?.Trim() ?? string.Empty;
+
+        // Unique index UQ_Notifications_User_Related_Type — refresh existing row on re-save.
+        Notification? existing = null;
+        if (relatedId.HasValue && normalizedType != null)
+        {
+            existing = await _context.Notifications
+                .FirstOrDefaultAsync(n =>
+                    n.UserId == userId
+                    && n.RelatedId == relatedId
+                    && n.NotificationType == normalizedType);
+        }
+
+        if (existing != null)
+        {
+            existing.NotificationTitle = normalizedTitle;
+            existing.NotificationMessage = normalizedMessage;
+            existing.IsRead = false;
+            existing.CreatedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+            return existing;
+        }
+
         var notification = new Notification
         {
             UserId = userId,
-            NotificationTitle = title?.Trim() ?? string.Empty,
-            NotificationMessage = message?.Trim() ?? string.Empty,
-            NotificationType = string.IsNullOrWhiteSpace(type) ? null : type.Trim(),
+            NotificationTitle = normalizedTitle,
+            NotificationMessage = normalizedMessage,
+            NotificationType = normalizedType,
             RelatedId = relatedId,
             IsRead = false,
             CreatedAt = DateTime.UtcNow

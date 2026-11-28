@@ -55,6 +55,8 @@ public class SaveGraderTasksDto
     public int TeacherUserId { get; set; }
     public int GraderAllocationId { get; set; }
     public int OfferedCourseId { get; set; }
+    /// <summary>Optional: selected program, so the returned page stays scoped to it.</summary>
+    public int? ProgramId { get; set; }
     public List<string> TaskCodes { get; set; } = new();
     public List<SaveGraderTaskItemDto> Tasks { get; set; } = new();
 }

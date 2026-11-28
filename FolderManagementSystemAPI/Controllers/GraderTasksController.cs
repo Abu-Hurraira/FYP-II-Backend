@@ -35,7 +35,9 @@ public class GraderTasksController : ControllerBase
     }
 
     [HttpGet("teacher/{teacherUserId:int}")]
-    public async Task<ActionResult<TeacherGraderTasksPageDto>> GetTeacherPage(int teacherUserId)
+    public async Task<ActionResult<TeacherGraderTasksPageDto>> GetTeacherPage(
+        int teacherUserId,
+        [FromQuery] int? programId = null)
     {
         var callerId = GraderAccessService.GetUserId(User);
         if (!callerId.HasValue)
@@ -48,7 +50,7 @@ public class GraderTasksController : ControllerBase
             return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only view your own graders." });
         }
 
-        return Ok(await _graderAccess.GetTeacherPageAsync(teacherUserId));
+        return Ok(await _graderAccess.GetTeacherPageAsync(teacherUserId, programId));
     }
 
     [HttpPut]
@@ -74,7 +76,7 @@ public class GraderTasksController : ControllerBase
             return BadRequest(new { message = ex.Message });
         }
 
-        var page = await _graderAccess.GetTeacherPageAsync(dto.TeacherUserId);
+        var page = await _graderAccess.GetTeacherPageAsync(dto.TeacherUserId, dto.ProgramId);
         var grader = page.Graders.FirstOrDefault(g => g.GraderAllocationId == dto.GraderAllocationId);
         var course = grader?.Courses.FirstOrDefault(c => c.OfferedCourseId == dto.OfferedCourseId);
         if (grader != null && course != null)
@@ -83,12 +85,19 @@ public class GraderTasksController : ControllerBase
             var summary = assigned.Count == 0
                 ? "No tasks are assigned on this course now."
                 : string.Join(", ", assigned);
-            await _notifications.CreateAsync(
-                grader.GraderUserId,
-                "Tasks assigned",
-                $"{course.TeacherName} assigned you tasks on {course.CourseCode} {course.SectionName}: {summary}",
-                "GraderTask",
-                dto.OfferedCourseId);
+            try
+            {
+                await _notifications.CreateAsync(
+                    grader.GraderUserId,
+                    "Tasks assigned",
+                    $"{course.TeacherName} assigned you tasks on {course.CourseCode} {course.SectionName}: {summary}",
+                    "GraderTask",
+                    dto.OfferedCourseId);
+            }
+            catch
+            {
+                // Task save already succeeded; notification must not fail the request.
+            }
         }
 
         return Ok(page);
