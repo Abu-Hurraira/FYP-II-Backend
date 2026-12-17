@@ -85,7 +85,7 @@ public class FcarReportService
         var clos = await _context.Clos
             .AsNoTracking()
             .Where(c => c.ProgramCourseId == programCourseId && c.SessionId == oc.SessionId)
-            .OrderBy(c => c.Clocode)
+            .OrderBy(c => (c.Clocode ?? "").Length).ThenBy(c => c.Clocode)
             .ToListAsync();
 
         if (clos.Count == 0) warnings.Add("No CLOs are configured for this course and academic session.");

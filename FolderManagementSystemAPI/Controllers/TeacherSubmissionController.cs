@@ -924,8 +924,8 @@ public class TeacherSubmissionController : ControllerBase
 
     // Submits the folder, locks it, and moves it to HOD submission area
     /// <summary>
-    /// Download an HOD-approved course folder as a ZIP that keeps the folder structure
-    /// (a-Course Objectives, h-Solutions/..., i-Samples/... ) with every file in it.
+    /// Download a course folder (any status) as a ZIP with its current contents, keeping the
+    /// folder structure (a-Course Objectives, h-Solutions/..., i-Samples/... ). Owner teacher, HOD or Admin.
     /// </summary>
     [HttpGet("offered-course/{offeredCourseId:int}/download-zip")]
     public async Task<IActionResult> DownloadApprovedFolderZip(
@@ -956,16 +956,38 @@ public class TeacherSubmissionController : ControllerBase
             return BadRequest(new { message = "This course is not assigned to this teacher." });
         }
 
+        // Any status: the ZIP holds whatever the folder contains right now.
         var folder = await GetCourseFolderInfoByOfferedCourseAsync(offeredCourseId);
-        if (folder == null || !string.Equals(folder.FolderStatus, "Approved", StringComparison.OrdinalIgnoreCase))
+        if (folder == null)
         {
-            return BadRequest(new { message = "The folder can be downloaded after the HOD approves it." });
+            return BadRequest(new { message = "This course folder has not been created yet. Open the folder once, then download it." });
         }
 
-        var directories = await _context.CourseFolderDirectories
+        var allDirectories = await _context.CourseFolderDirectories
             .AsNoTracking()
             .Where(d => d.CourseFolderId == folder.CourseFolderId)
             .ToListAsync();
+
+        // Leave out the hidden staging folder (raw sample uploads) and anything under it,
+        // so the ZIP matches what the folder screen shows.
+        var hiddenIds = allDirectories
+            .Where(d => string.Equals(d.DirectoryName, AssessmentFolderLayout.SampleStagingFolderName, StringComparison.OrdinalIgnoreCase))
+            .Select(d => d.DirectoryId)
+            .ToHashSet();
+        bool added;
+        do
+        {
+            added = false;
+            foreach (var d in allDirectories)
+            {
+                if (d.ParentDirectoryId is int parent && hiddenIds.Contains(parent) && hiddenIds.Add(d.DirectoryId))
+                {
+                    added = true;
+                }
+            }
+        } while (added);
+
+        var directories = allDirectories.Where(d => !hiddenIds.Contains(d.DirectoryId)).ToList();
         var directoryIds = directories.Select(d => d.DirectoryId).ToList();
         var files = await _context.CourseFolderFiles
             .AsNoTracking()
@@ -1343,8 +1365,10 @@ public class TeacherSubmissionController : ControllerBase
                     SELECT COUNT(*)
                     FROM CourseFolderFiles f
                     INNER JOIN CourseFolderDirectories fd ON fd.DirectoryID = f.DirectoryID
-                    WHERE fd.DirectoryID = d.DirectoryID
-                       OR fd.ParentDirectoryID = d.DirectoryID
+                    WHERE (fd.DirectoryID = d.DirectoryID
+                       OR fd.ParentDirectoryID = d.DirectoryID)
+                      -- hidden internal folder (raw sample uploads) is not part of the visible count
+                      AND fd.DirectoryName <> @StagingName
                 ) AS FileCount
             FROM CourseFolderDirectories d
             LEFT JOIN CourseFolderTemplateItems t
@@ -1355,6 +1379,7 @@ public class TeacherSubmissionController : ControllerBase
         ", connection);
 
         command.Parameters.AddWithValue("@CourseFolderID", courseFolderId);
+        command.Parameters.AddWithValue("@StagingName", AssessmentFolderLayout.SampleStagingFolderName);
 
         await using var reader = await command.ExecuteReaderAsync();
 

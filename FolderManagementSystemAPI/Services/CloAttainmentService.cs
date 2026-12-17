@@ -24,6 +24,41 @@ public class CloAttainmentService
         _contentSubmissionService = contentSubmissionService;
     }
 
+    /// <summary>
+    /// Read-only scope for an offered course without a teacher access check (student portal;
+    /// the caller must already have verified the student is enrolled). Null when the course
+    /// is not part of its program's catalog.
+    /// </summary>
+    public async Task<OfferedCourseScope?> GetScopeForReadAsync(int offeredCourseId)
+    {
+        return await (
+            from oc in _context.OfferedCourses.AsNoTracking()
+            join course in _context.Courses on oc.CourseId equals course.CourseId
+            join section in _context.Sections on oc.SectionId equals section.SectionId
+            join session in _context.AcademicSessions on section.SessionId equals session.SessionId
+            join pc in _context.AcademicProgramCourses on new { session.ProgramId, oc.CourseId }
+                equals new { pc.ProgramId, pc.CourseId }
+            where oc.OfferedCourseId == offeredCourseId
+            select new OfferedCourseScope
+            {
+                OfferedCourseId = oc.OfferedCourseId,
+                TeacherUserId = oc.TeacherUserId,
+                CourseId = oc.CourseId,
+                SectionId = section.SectionId,
+                SessionId = section.SessionId,
+                ProgramId = session.ProgramId,
+                ProgramCourseId = pc.ProgramCourseId,
+                CourseTitle = course.CourseTitle,
+                CourseCode = course.CourseCode ?? string.Empty,
+                SectionName = section.SectionName,
+                TeacherName = oc.TeacherUser != null ? oc.TeacherUser.FullName : string.Empty,
+                SessionTitle = session.SessionTitle ?? string.Empty,
+                ProgramCode = session.Program != null ? (session.Program.ProgramCode ?? session.Program.ProgramName ?? string.Empty) : string.Empty,
+                ClassCreditHours = course.ClassCreditHours ?? 0,
+                LabCreditHours = course.LabCreditHours ?? 0
+            }).FirstOrDefaultAsync();
+    }
+
     public async Task<(bool Ok, string Message, OfferedCourseScope? Scope)> TryResolveScopeAsync(
         int offeredCourseId,
         int teacherUserId)
@@ -460,7 +495,7 @@ public class CloAttainmentService
                 c.ProgramCourseId == scope.ProgramCourseId &&
                 c.SessionId == scope.SessionId &&
                 c.ContentStatus == ContentStatuses.Approved)
-            .OrderBy(c => c.Clocode)
+            .OrderBy(c => (c.Clocode ?? "").Length).ThenBy(c => c.Clocode)
             .ToListAsync();
 
         var builtInNames = new[] { "Assignment", "Quiz", "Mid", "Final" };
@@ -776,7 +811,7 @@ public class CloAttainmentService
 
             // PLO% = Σ (CLO% × CLO and PLO mappingWeight / 100)
             // Example: CLO1 attainment 80%, mapped 40% to PLO2 → contributes 32 toward PLO2%.
-            foreach (var map in group.OrderBy(m => m.Clo.Clocode))
+            foreach (var map in group.OrderBy(m => (m.Clo.Clocode ?? "").Length).ThenBy(m => m.Clo.Clocode))
             {
                 var weight = map.Percentage ?? 0;
                 cloAttainmentById.TryGetValue(map.Cloid, out var cloPct);
@@ -914,7 +949,7 @@ public class CloAttainmentService
             {
                 var contrib = mappings
                     .Where(m => m.Ploid == r.Ploid)
-                    .OrderBy(m => m.Clo.Clocode)
+                    .OrderBy(m => (m.Clo.Clocode ?? "").Length).ThenBy(m => m.Clo.Clocode)
                     .Select(m =>
                     {
                         var has = cloPct.TryGetValue(m.Cloid, out var pct);
@@ -1011,7 +1046,7 @@ public class CloAttainmentService
             PloId = g.Key,
             PloCode = g.First().Plo.Plocode,
             PloDescription = g.First().Plo.Plodescription ?? string.Empty,
-            Detail = g.OrderBy(m => m.Clo.Clocode)
+            Detail = g.OrderBy(m => (m.Clo.Clocode ?? "").Length).ThenBy(m => m.Clo.Clocode)
                 .Select(m => new StudentPloDetailItemDto
                 {
                     Label = m.Clo.Clocode,
@@ -1066,7 +1101,7 @@ public class CloAttainmentService
                 var hasClo = false;
                 var detail = new List<StudentPloDetailItemDto>();
 
-                foreach (var map in group.OrderBy(m => m.Clo.Clocode))
+                foreach (var map in group.OrderBy(m => (m.Clo.Clocode ?? "").Length).ThenBy(m => m.Clo.Clocode))
                 {
                     var weight = map.Percentage ?? 0;
                     cloPct.TryGetValue(map.Cloid, out var studentClo);
@@ -1251,7 +1286,7 @@ public class CloAttainmentService
             HasCloPloMapping = plo.HasCloPloMapping,
             Design = design,
             AttainmentCells = attainmentCells,
-            CloProgress = cloProgress.OrderBy(c => c.CloCode).ToList(),
+            CloProgress = cloProgress.OrderBy(c => (c.CloCode ?? "").Length).ThenBy(c => c.CloCode).ToList(),
             PloProgress = ploProgress,
             Warnings = warnings
         };
@@ -1455,7 +1490,7 @@ public class CloAttainmentService
             .AsNoTracking()
             .Include(r => r.Clo)
             .Where(r => r.OfferedCourseId == scope.OfferedCourseId)
-            .OrderBy(r => r.Clo.Clocode)
+            .OrderBy(r => (r.Clo.Clocode ?? "").Length).ThenBy(r => r.Clo.Clocode)
             .ToListAsync();
 
         if (saved.Count == 0)
@@ -2091,6 +2126,281 @@ public class CloAttainmentService
             Warnings = warnings
         };
     }
+
+    /// <summary>
+    /// Student × PLO matrix across all of the student's courses in a program.
+    /// Each course PLO % comes from <see cref="GetStudentPloResultsAsync"/> (same numbers as the
+    /// course PLO results screen); the program PLO % is the average of the courses with results.
+    /// </summary>
+    public async Task<StudentPloMatrixDto?> GetStudentPloMatrixAsync(int programId, int studentId)
+    {
+        const decimal failThreshold = 50m;
+        var warnings = new List<string>();
+
+        var student = await _context.Students
+            .AsNoTracking()
+            .Include(s => s.Section)
+            .FirstOrDefaultAsync(s => s.StudentId == studentId);
+        if (student == null)
+        {
+            return null;
+        }
+
+        var program = await _context.AcademicPrograms.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.ProgramId == programId);
+
+        var plos = (await _context.Plos.AsNoTracking()
+                .Where(p => p.ProgramId == programId)
+                .ToListAsync())
+            .OrderBy(p => (p.Plocode ?? string.Empty).Length)
+            .ThenBy(p => p.Plocode)
+            .ToList();
+        if (plos.Count == 0)
+        {
+            warnings.Add("No PLOs are defined for this program.");
+        }
+
+        var programCode = program?.ProgramCode ?? string.Empty;
+
+        // The student's courses: explicit enrolments plus every offering of the student's section.
+        var enrolledIds = await _context.StudentOfferedCourses.AsNoTracking()
+            .Where(soc => soc.StudentId == studentId)
+            .Select(soc => soc.OfferedCourseId)
+            .ToListAsync();
+        var offerings = await (
+            from oc in _context.OfferedCourses.AsNoTracking()
+            join course in _context.Courses on oc.CourseId equals course.CourseId
+            join section in _context.Sections on oc.SectionId equals section.SectionId
+            join session in _context.AcademicSessions on section.SessionId equals session.SessionId
+            join pc in _context.AcademicProgramCourses on new { session.ProgramId, oc.CourseId }
+                equals new { pc.ProgramId, pc.CourseId }
+            where session.ProgramId == programId
+                && (oc.SectionId == student.SectionId || enrolledIds.Contains(oc.OfferedCourseId))
+            select new OfferedCourseScope
+            {
+                OfferedCourseId = oc.OfferedCourseId,
+                TeacherUserId = oc.TeacherUserId,
+                CourseId = oc.CourseId,
+                SectionId = section.SectionId,
+                SessionId = section.SessionId,
+                ProgramId = session.ProgramId,
+                ProgramCourseId = pc.ProgramCourseId,
+                CourseTitle = course.CourseTitle,
+                CourseCode = course.CourseCode ?? string.Empty,
+                SectionName = section.SectionName,
+                TeacherName = oc.TeacherUser != null ? oc.TeacherUser.FullName : string.Empty,
+                SessionTitle = session.SessionTitle ?? string.Empty,
+                ProgramCode = programCode,
+                ClassCreditHours = course.ClassCreditHours ?? 0,
+                LabCreditHours = course.LabCreditHours ?? 0
+            }).ToListAsync();
+
+        offerings = offerings
+            .GroupBy(o => o.OfferedCourseId)
+            .Select(g => g.First())
+            .OrderBy(o => o.CourseCode)
+            .ThenBy(o => o.SectionName)
+            .ToList();
+
+        if (offerings.Count == 0)
+        {
+            warnings.Add("This student has no courses in this program yet.");
+        }
+
+        // Per course: the student's PLO scores, exactly as the course PLO results compute them.
+        var courseRows = new List<(OfferedCourseScope Scope, Dictionary<int, StudentPloScoreDto> Plos)>();
+        foreach (var scope in offerings)
+        {
+            var results = await GetStudentPloResultsAsync(scope);
+            var row = results.Students.FirstOrDefault(s => s.StudentId == studentId);
+            var byPlo = row?.Plos.ToDictionary(p => p.PloId) ?? new Dictionary<int, StudentPloScoreDto>();
+
+            // Mapped PLOs are known from the columns even when the student has no row/marks yet.
+            foreach (var column in results.PloColumns.Where(c => !byPlo.ContainsKey(c.PloId)))
+            {
+                byPlo[column.PloId] = new StudentPloScoreDto
+                {
+                    PloId = column.PloId,
+                    PloCode = column.PloCode,
+                    PloDescription = column.PloDescription,
+                    Percent = null,
+                    Detail = column.Detail
+                };
+            }
+
+            courseRows.Add((scope, byPlo));
+        }
+
+        var ploDtos = new List<StudentPloMatrixPloDto>();
+        foreach (var plo in plos)
+        {
+            var mapped = courseRows.Where(r => r.Plos.ContainsKey(plo.Ploid)).ToList();
+            var withResults = mapped.Where(r => r.Plos[plo.Ploid].Percent.HasValue).ToList();
+            decimal? percent = withResults.Count > 0
+                ? Math.Round(withResults.Average(r => r.Plos[plo.Ploid].Percent!.Value), 2)
+                : null;
+            var failed = percent.HasValue && percent.Value < failThreshold;
+
+            var suggestions = failed
+                ? BuildCloSuggestions(
+                    plo.Plocode ?? string.Empty,
+                    percent!.Value,
+                    failThreshold,
+                    withResults.Count,
+                    withResults.SelectMany(r => r.Plos[plo.Ploid].Detail.Select(d => (r.Scope.CourseTitle, d))))
+                : new List<string>();
+
+            ploDtos.Add(new StudentPloMatrixPloDto
+            {
+                PloId = plo.Ploid,
+                PloCode = plo.Plocode ?? string.Empty,
+                PloDescription = plo.Plodescription ?? string.Empty,
+                Percent = percent,
+                Failed = failed,
+                MappedCourseCount = mapped.Count,
+                ResultCourseCount = withResults.Count,
+                Suggestions = suggestions
+            });
+        }
+
+        var courses = courseRows.Select(r => new StudentPloMatrixCourseDto
+        {
+            OfferedCourseId = r.Scope.OfferedCourseId,
+            CourseCode = r.Scope.CourseCode,
+            CourseTitle = r.Scope.CourseTitle,
+            SectionName = r.Scope.SectionName,
+            TeacherName = r.Scope.TeacherName,
+            Cells = plos.Select(plo =>
+            {
+                if (!r.Plos.TryGetValue(plo.Ploid, out var score))
+                {
+                    return new StudentPloMatrixCellDto { PloId = plo.Ploid, Mapped = false };
+                }
+
+                return new StudentPloMatrixCellDto
+                {
+                    PloId = plo.Ploid,
+                    Mapped = true,
+                    Percent = score.Percent,
+                    Failed = score.Percent.HasValue && score.Percent.Value < failThreshold,
+                    Clos = score.Detail
+                };
+            }).ToList()
+        }).ToList();
+
+        return new StudentPloMatrixDto
+        {
+            Student = new CloAttainmentStudentDto
+            {
+                StudentId = student.StudentId,
+                FullName = student.FullName,
+                AridNo = student.AridNo
+            },
+            ProgramId = programId,
+            ProgramCode = program?.ProgramCode ?? string.Empty,
+            ProgramName = program?.ProgramName ?? string.Empty,
+            SectionName = student.Section?.SectionName ?? string.Empty,
+            FailThresholdPercent = failThreshold,
+            Plos = ploDtos,
+            Courses = courses,
+            Warnings = warnings
+        };
+    }
+
+    /// <summary>
+    /// "Raise CLOx in Course from a% to about b%" suggestions for a PLO below the threshold.
+    /// Raising one CLO by x points lifts its course PLO by x × mapping% / 100; an overall PLO that
+    /// averages n courses rises by that amount / n (n = 1 for a single course).
+    /// </summary>
+    public static List<string> BuildCloSuggestions(
+        string ploCode,
+        decimal percent,
+        decimal threshold,
+        int courseCount,
+        IEnumerable<(string CourseTitle, StudentPloDetailItemDto Clo)> clos)
+    {
+        var gap = threshold - percent;
+        if (gap <= 0)
+        {
+            return new List<string>();
+        }
+
+        var n = Math.Max(1, courseCount);
+        var options = new List<(bool Feasible, decimal Rise, string Text)>();
+        foreach (var (courseTitle, clo) in clos)
+        {
+            var weight = clo.MappingPercent;
+            var current = clo.AttainmentPercent;
+            if (weight <= 0 || !current.HasValue || current.Value >= 100m)
+            {
+                continue;
+            }
+
+            var target = current.Value + gap * n * 100m / weight;
+            var code = clo.CloCode ?? clo.Label;
+            var others = n > 1 ? "other course results" : "your other CLO results";
+            options.Add(target <= 100m
+                ? (true, target - current.Value,
+                    $"Raise {code} in {courseTitle} from {FormatPercent(current.Value)} to about {FormatPercent(target)} to bring {ploCode} to {FormatPercent(threshold)}, assuming {others} stay unchanged.")
+                : (false, target - current.Value,
+                    $"Improve {code} in {courseTitle} (now {FormatPercent(current.Value)}, maps {FormatPercent(weight)} to {ploCode}); this CLO alone cannot close the current gap, so combine it with other mapped CLO improvements."));
+        }
+
+        return options
+            .OrderByDescending(o => o.Feasible)
+            .ThenBy(o => o.Rise)
+            .Select(o => o.Text)
+            .Take(4)
+            .ToList();
+    }
+
+    /// <summary>One student's PLO attainment in one course (same numbers as the course PLO results).</summary>
+    public async Task<StudentCoursePloDto> GetStudentCoursePloAsync(OfferedCourseScope scope, ICollection<int> studentIds)
+    {
+        const decimal failThreshold = 50m;
+        var results = await GetStudentPloResultsAsync(scope);
+        var row = results.Students.FirstOrDefault(s => studentIds.Contains(s.StudentId));
+        var byPlo = row?.Plos.ToDictionary(p => p.PloId) ?? new Dictionary<int, StudentPloScoreDto>();
+
+        var plos = results.PloColumns
+            .OrderBy(c => (c.PloCode ?? string.Empty).Length)
+            .ThenBy(c => c.PloCode)
+            .Select(column =>
+            {
+                byPlo.TryGetValue(column.PloId, out var score);
+                var percent = score?.Percent;
+                var failed = percent.HasValue && percent.Value < failThreshold;
+                var detail = score?.Detail ?? column.Detail;
+                return new StudentCoursePloItemDto
+                {
+                    PloId = column.PloId,
+                    PloCode = column.PloCode,
+                    PloDescription = column.PloDescription,
+                    Percent = percent,
+                    Failed = failed,
+                    Clos = detail,
+                    Suggestions = failed
+                        ? BuildCloSuggestions(column.PloCode, percent!.Value, failThreshold, 1,
+                            detail.Select(d => (scope.CourseTitle, d)))
+                        : new List<string>()
+                };
+            })
+            .ToList();
+
+        return new StudentCoursePloDto
+        {
+            OfferedCourseId = scope.OfferedCourseId,
+            CourseCode = scope.CourseCode,
+            CourseTitle = scope.CourseTitle,
+            SectionName = scope.SectionName,
+            FailThresholdPercent = failThreshold,
+            Plos = plos,
+            Warnings = results.Warnings
+        };
+    }
+
+    private static string FormatPercent(decimal value) =>
+        $"{Math.Round(value, 1).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)}%";
 
     public sealed class OfferedCourseScope
     {

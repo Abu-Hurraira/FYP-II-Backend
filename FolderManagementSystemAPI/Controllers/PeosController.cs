@@ -164,15 +164,15 @@ namespace FolderManagementSystemAPI.Controllers
                 return BadRequest(new { success = false, message = "Excel file is required." });
 
             // Ensure correct file format
-            if (Path.GetExtension(file.FileName).ToLower() != ".xlsx")
-                return BadRequest(new { success = false, message = "Only .xlsx files are supported." });
+            if (!ImportWorkbook.IsSupported(file.FileName))
+                return BadRequest(new { success = false, message = ImportWorkbook.UnsupportedMessage });
 
             int inserted = 0;
             int skipped = 0;
             var versionSnapshot = new List<OutcomeCatalogSnapshotItem>();
 
             using var stream = file.OpenReadStream();
-            using var workbook = new XLWorkbook(stream);
+            using var workbook = ImportWorkbook.Open(stream, file.FileName);
             var worksheet = workbook.Worksheets.FirstOrDefault();
 
             // Validate worksheet existence

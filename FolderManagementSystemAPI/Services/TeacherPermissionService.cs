@@ -426,6 +426,21 @@ public class TeacherPermissionService
         return new TeacherPermissionFlagsDto();
     }
 
+    /// <summary>
+    /// From a section screen the HOD's allocation for that section decides; without a section
+    /// the course-level permission is used (unchanged behaviour).
+    /// </summary>
+    public Task<bool> HasPermissionInScopeAsync(
+        int teacherUserId,
+        int programCourseId,
+        int? offeredCourseId,
+        string permissionType)
+    {
+        return offeredCourseId is > 0
+            ? HasPermissionForOfferedCourseAsync(teacherUserId, offeredCourseId.Value, permissionType)
+            : HasPermissionAsync(teacherUserId, programCourseId, permissionType);
+    }
+
     public async Task<bool> HasPermissionForOfferedCourseAsync(
         int teacherUserId,
         int offeredCourseId,

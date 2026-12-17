@@ -31,13 +31,22 @@ builder.Services.AddControllers(options =>
         .Build();
     options.Filters.Add(new AuthorizeFilter(policy));
     options.Filters.Add<EnforceCallerUserIdFilter>();
+    options.Filters.Add<StudentScopeFilter>();
 });
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
+// Split queries: Include chains load as several small queries instead of one wide join.
+// The single join asked SQL Server for a large sort-memory grant; when LocalDB is short on
+// memory it queued ~25 s (RESOURCE_SEMAPHORE) and pages timed out.
 builder.Services.AddDbContext<FolderManagementDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+    options.UseSqlServer(
+        builder.Configuration.GetConnectionString("DefaultConnection"),
+        sql => sql.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)));
+builder.Services.AddHostedService<DatabaseKeepAliveService>();
+builder.Services.AddScoped<StudentAccountService>();
+builder.Services.AddHostedService<StudentAccountStartupService>();
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>

@@ -74,7 +74,7 @@ public class CLOsController : ControllerBase
                 c.ProgramCourseId == programCourseId &&
                 c.SessionId == resolvedSession.SessionId &&
                 visibleStatuses.Contains(c.ContentStatus ?? ContentStatuses.Draft))
-            .OrderBy(c => c.Clocode)
+            .OrderBy(c => (c.Clocode ?? "").Length).ThenBy(c => c.Clocode)
             .Select(c => new CloDto
             {
                 CloId = c.Cloid,
@@ -93,7 +93,7 @@ public class CLOsController : ControllerBase
         int programCourseId,
         CreateCloDto dto)
     {
-        if (!await CanManageClosAsync(programCourseId, dto.TeacherUserId))
+        if (!await CanManageClosAsync(programCourseId, dto.TeacherUserId, dto.OfferedCourseId))
         {
             return BadRequest(new { message = "You do not have permission to manage CLOs." });
         }
@@ -184,7 +184,7 @@ public class CLOsController : ControllerBase
         [FromForm] int? sessionId = null,
         [FromForm] int? offeredCourseId = null)
     {
-        if (!await CanManageClosAsync(programCourseId, teacherUserId))
+        if (!await CanManageClosAsync(programCourseId, teacherUserId, offeredCourseId))
         {
             return BadRequest(new { message = "You do not have permission to manage CLOs." });
         }
@@ -194,9 +194,9 @@ public class CLOsController : ControllerBase
             return BadRequest(new { message = "Excel file is required." });
         }
 
-        if (Path.GetExtension(file.FileName).ToLower() != ".xlsx")
+        if (!ImportWorkbook.IsSupported(file.FileName))
         {
-            return BadRequest(new { message = "Only .xlsx files are supported." });
+            return BadRequest(new { message = ImportWorkbook.UnsupportedMessage });
         }
 
         var resolvedSession = await _sessionScopeService.TryResolveSessionIdAsync(
@@ -227,7 +227,7 @@ public class CLOsController : ControllerBase
         var skipped = 0;
 
         using var stream = file.OpenReadStream();
-        using var workbook = new XLWorkbook(stream);
+        using var workbook = ImportWorkbook.Open(stream, file.FileName);
         var worksheet = workbook.Worksheets.FirstOrDefault();
 
         if (worksheet == null)
@@ -315,7 +315,7 @@ public class CLOsController : ControllerBase
             .Where(c =>
                 c.ProgramCourseId == programCourseId &&
                 c.SessionId == effectiveSessionId)
-            .OrderBy(c => c.Clocode)
+            .OrderBy(c => (c.Clocode ?? "").Length).ThenBy(c => c.Clocode)
             .Select(c => new CloDto
             {
                 CloId = c.Cloid,
@@ -350,7 +350,7 @@ public class CLOsController : ControllerBase
             return NotFound(new { message = "CLO not found." });
         }
 
-        if (!await CanManageClosAsync(clo.ProgramCourseId, effectiveTeacherId))
+        if (!await CanManageClosAsync(clo.ProgramCourseId, effectiveTeacherId, effectiveOfferedCourseId))
         {
             return BadRequest(new { message = "You do not have permission to manage CLOs." });
         }
@@ -438,7 +438,7 @@ public class CLOsController : ControllerBase
             return NotFound(new { message = "CLO not found." });
         }
 
-        if (!await CanManageClosAsync(clo.ProgramCourseId, teacherUserId.Value))
+        if (!await CanManageClosAsync(clo.ProgramCourseId, teacherUserId.Value, offeredCourseId))
         {
             return BadRequest(new { message = "You do not have permission to manage CLOs." });
         }
@@ -510,7 +510,7 @@ public class CLOsController : ControllerBase
         }
     }
 
-    private async Task<bool> CanManageClosAsync(int programCourseId, int teacherUserId)
+    private async Task<bool> CanManageClosAsync(int programCourseId, int teacherUserId, int? offeredCourseId = null)
     {
         var exists = await _context.AcademicProgramCourses
             .AnyAsync(pc => pc.ProgramCourseId == programCourseId);
@@ -518,6 +518,15 @@ public class CLOsController : ControllerBase
         if (!exists)
         {
             return false;
+        }
+
+        // Called from a section: the HOD's allocation for THAT section decides.
+        if (offeredCourseId is > 0)
+        {
+            return await _permissionService.HasPermissionForOfferedCourseAsync(
+                teacherUserId,
+                offeredCourseId.Value,
+                TeacherPermissionTypes.ManageClos);
         }
 
         return await _permissionService.HasPermissionAsync(

@@ -13,15 +13,156 @@ public class HodUploadAllocationController : ControllerBase
     private readonly FolderManagementDbContext _context;
     private readonly TeacherPermissionService _permissionService;
     private readonly ContentSubmissionService _contentSubmissionService;
+    private readonly CourseResultService _courseResults;
 
     public HodUploadAllocationController(
         FolderManagementDbContext context,
         TeacherPermissionService permissionService,
-        ContentSubmissionService contentSubmissionService)
+        ContentSubmissionService contentSubmissionService,
+        CourseResultService courseResults)
     {
         _context = context;
         _permissionService = permissionService;
         _contentSubmissionService = contentSubmissionService;
+        _courseResults = courseResults;
+    }
+
+    /// <summary>
+    /// Every task/event of one offered course (section) with whether it is complete:
+    /// the HOD-allocated tasks for this course, then the section's own course work.
+    /// </summary>
+    [HttpGet("offered-course/{offeredCourseId:int}/checklist")]
+    public async Task<IActionResult> GetCourseChecklist(int offeredCourseId, [FromQuery] int teacherUserId)
+    {
+        var offering = await (
+            from oc in _context.OfferedCourses.AsNoTracking()
+            join course in _context.Courses.AsNoTracking() on oc.CourseId equals course.CourseId
+            join section in _context.Sections.AsNoTracking() on oc.SectionId equals section.SectionId
+            join session in _context.AcademicSessions.AsNoTracking() on section.SessionId equals session.SessionId
+            where oc.OfferedCourseId == offeredCourseId
+            select new { oc.OfferedCourseId, oc.CourseId, oc.TeacherUserId, course.CourseTitle, course.CourseCode, section.SectionName, section.SessionId, session.ProgramId })
+            .FirstOrDefaultAsync();
+        if (offering == null)
+        {
+            return NotFound(new { message = "Offered course not found." });
+        }
+
+        var groups = new List<object>();
+        static object Item(string key, string label, bool done, string detail) => new { key, label, done, detail };
+
+        // 1) Tasks the HOD allocated for this course (same rules as the View Tasks page).
+        var programCourseId = await _permissionService.EnsureProgramCourseAsync(offering.ProgramId, offering.CourseId);
+        HodUploadAllocationFlagsDto flags;
+        if (await _context.HodUploadAllocations.AsNoTracking().AnyAsync())
+        {
+            var saved = await _context.HodUploadAllocations.AsNoTracking().FirstOrDefaultAsync(x => x.OfferedCourseId == offeredCourseId);
+            flags = saved != null ? MapSaved(saved) : new HodUploadAllocationFlagsDto();
+        }
+        else
+        {
+            var tf = await _permissionService.GetTeacherFlagsForOfferedCourseAsync(teacherUserId, offeredCourseId);
+            flags = new HodUploadAllocationFlagsDto
+            {
+                Clos = tf.CanManageClos, CloPloMapping = tf.CanManageCloPloMapping, CloTaskMapping = tf.CanManageCloTaskMapping,
+                Mid = tf.CanUploadMidExamQuestions, Final = tf.CanUploadFinalExamQuestions, FolderTemplate = tf.CanUploadWeeklyContent
+            };
+        }
+
+        var hodItems = new List<object>();
+        if (flags.Clos || flags.CloPloMapping || flags.CloTaskMapping)
+        {
+            var closDone =
+                await _contentSubmissionService.HasApprovedClosAsync(programCourseId, offering.SessionId) &&
+                await _contentSubmissionService.HasApprovedMappingAsync(programCourseId, offering.SessionId, ContentSubmissionTypeCodes.CloPloMapping) &&
+                await _contentSubmissionService.HasApprovedMappingAsync(programCourseId, offering.SessionId, ContentSubmissionTypeCodes.CloTaskMapping);
+            hodItems.Add(Item("hod-clos", "CLOs, CLO-PLO map and Task-CLO map", closDone, closDone ? "Approved by HOD" : "Not approved yet"));
+        }
+        if (flags.Mid)
+        {
+            var st = await _contentSubmissionService.GetExamReviewStatusAsync(programCourseId, offering.SessionId, ContentSubmissionTypeCodes.MidExam);
+            hodItems.Add(Item("hod-mid", "Mid term exam paper", st == ContentStatuses.Approved, string.IsNullOrWhiteSpace(st) ? "Not submitted" : st));
+        }
+        if (flags.Final)
+        {
+            var st = await _contentSubmissionService.GetExamReviewStatusAsync(programCourseId, offering.SessionId, ContentSubmissionTypeCodes.FinalExam);
+            hodItems.Add(Item("hod-final", "Final term exam paper", st == ContentStatuses.Approved, string.IsNullOrWhiteSpace(st) ? "Not submitted" : st));
+        }
+        if (flags.FolderTemplate)
+        {
+            var done = await _contentSubmissionService.HasCurrentApprovedSubmissionAsync(programCourseId, offering.SessionId, ContentSubmissionTypeCodes.WeeklyContent);
+            hodItems.Add(Item("hod-weekly", "Weekly content / folder contents", done, done ? "Approved by HOD" : "Not approved yet"));
+        }
+        if (hodItems.Count > 0)
+        {
+            groups.Add(new { title = "Allocated by HOD", items = hodItems });
+        }
+
+        // 2) This section's course work.
+        var work = new List<object>();
+        var topicTotal = await _context.OfferedCourseTopicProgresses.CountAsync(t => t.OfferedCourseId == offeredCourseId);
+        var topicDone = await _context.OfferedCourseTopicProgresses.CountAsync(t => t.OfferedCourseId == offeredCourseId && t.IsCompleted);
+        work.Add(Item("weekly", "Weekly topics covered", topicTotal > 0 && topicDone == topicTotal,
+            topicTotal == 0 ? "No weekly content loaded" : $"{topicDone} of {topicTotal} topics"));
+
+        var studentIds = await _context.StudentOfferedCourses.AsNoTracking().Where(s => s.OfferedCourseId == offeredCourseId).Select(s => s.StudentId).ToListAsync();
+        work.Add(Item("students", "Students enrolled", studentIds.Count > 0, $"{studentIds.Count} students"));
+
+        var lectures = await _context.AttendanceRecords.AsNoTracking().Where(r => r.OfferedCourseId == offeredCourseId)
+            .Select(r => r.AttendanceDate).Distinct().CountAsync();
+        work.Add(Item("attendance", "Attendance marked", lectures > 0, lectures == 0 ? "No lectures recorded" : $"{lectures} lectures recorded"));
+
+        var scope = new CloAttainmentService.OfferedCourseScope { OfferedCourseId = offeredCourseId };
+        var readiness = await _courseResults.GetReadinessAsync(scope);
+        var assessments = await _context.Assessments.AsNoTracking().Include(a => a.AssessmentType)
+            .Where(a => a.OfferedCourseId == offeredCourseId).ToListAsync();
+        var markedPairs = await (
+            from m in _context.StudentAssessmentMarks.AsNoTracking()
+            join a in _context.Assessments.AsNoTracking() on m.AssessmentId equals a.AssessmentId
+            where a.OfferedCourseId == offeredCourseId
+            select new { m.AssessmentId, m.StudentId }).ToListAsync();
+        var markedCount = markedPairs.GroupBy(p => p.AssessmentId).ToDictionary(g => g.Key, g => g.Select(x => x.StudentId).Distinct().Count());
+        var labels = new Dictionary<string, string> { ["Assignment"] = "Assignments", ["Quiz"] = "Quizzes", ["Mid"] = "Mid exam", ["Final"] = "Final exam" };
+        foreach (var g in readiness.RequiredGroups)
+        {
+            var name = labels.TryGetValue(g.AssessmentTypeName, out var l) ? l : g.AssessmentTypeName;
+            work.Add(Item($"setup-{g.AssessmentTypeName}", $"{name}: papers set up", g.IsComplete, $"{g.CompletedCount} of {g.RequiredCount} set up"));
+            var ids = g.Items.Select(i => i.AssessmentId).ToList();
+            var graded = ids.Count(id => studentIds.Count > 0 && markedCount.TryGetValue(id, out var n) && n >= studentIds.Count);
+            work.Add(Item($"marks-{g.AssessmentTypeName}", $"{name}: marks entered", g.RequiredCount > 0 && graded >= g.RequiredCount,
+                $"{graded} of {g.RequiredCount} graded"));
+        }
+
+        work.Add(Item("mapping", "Homework & lab marks mapping", readiness.HomeworkSchemeComplete && readiness.LabSchemeComplete,
+            readiness.HomeworkSchemeComplete && readiness.LabSchemeComplete ? "Balanced" :
+            !readiness.HomeworkSchemeComplete ? $"Homework {readiness.HomeworkScheme?.AssignedTotal:0.##}/{readiness.HomeworkScheme?.TargetMarks:0.##}" : "Lab mapping incomplete"));
+
+        var needsComponents = readiness.LabScheme != null && (readiness.LabScheme.LabTaskMarks > 0 || readiness.LabScheme.ProjectMarks > 0);
+        var componentRows = await _context.StudentComponentMarks.AsNoTracking().CountAsync(r => r.OfferedCourseId == offeredCourseId && (r.LabTaskObtained != null || r.ProjectObtained != null || r.AttendancePercent != null));
+        work.Add(Item("components", "Component marks (lab tasks, project)", !needsComponents || (studentIds.Count > 0 && componentRows >= studentIds.Count),
+            !needsComponents ? "Not required" : $"{componentRows} of {studentIds.Count} students"));
+
+        var lastGenerated = await _context.OfferedCourseResultSchemes.AsNoTracking().Where(s => s.OfferedCourseId == offeredCourseId).Select(s => s.LastGeneratedAt).FirstOrDefaultAsync();
+        work.Add(Item("result", "Result generated", lastGenerated != null, lastGenerated == null ? "Not generated" : $"Generated {lastGenerated:dd MMM yyyy}"));
+
+        var cloDone = await _context.CloattainmentResults.AsNoTracking().AnyAsync(r => r.OfferedCourseId == offeredCourseId);
+        work.Add(Item("clo", "CLO / PLO attainment calculated", cloDone, cloDone ? "Calculated" : "Not calculated"));
+
+        var fcar = await _context.FcarReportInputs.AsNoTracking().AnyAsync(r => r.OfferedCourseId == offeredCourseId);
+        work.Add(Item("fcar", "FCAR report filled", fcar, fcar ? "Saved" : "Not filled"));
+
+        var folderStatus = await _context.CourseFolders.AsNoTracking().Where(f => f.OfferedCourseId == offeredCourseId).Select(f => f.FolderStatus).FirstOrDefaultAsync();
+        var submitted = string.Equals(folderStatus, "Submitted", StringComparison.OrdinalIgnoreCase) || string.Equals(folderStatus, "Approved", StringComparison.OrdinalIgnoreCase);
+        work.Add(Item("submitted", "Course folder submitted to HOD", submitted, string.IsNullOrWhiteSpace(folderStatus) ? "Folder not created" : submitted ? folderStatus! : "Not submitted yet"));
+        groups.Add(new { title = "Course work (this section)", items = work });
+
+        return Ok(new
+        {
+            offering.OfferedCourseId,
+            offering.CourseTitle,
+            offering.CourseCode,
+            offering.SectionName,
+            groups
+        });
     }
 
     [HttpGet]

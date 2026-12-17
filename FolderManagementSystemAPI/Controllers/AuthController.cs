@@ -1,4 +1,4 @@
-﻿using FolderManagementSystemAPI.DTOs;
+using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using FolderManagementSystemAPI.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -15,12 +15,17 @@ namespace FolderManagementSystemAPI.Controllers
         private readonly FolderManagementDbContext _context;
         private readonly PasswordHasher<User> _passwordHasher;
         private readonly JwtTokenService _jwtTokenService;
+        private readonly StudentAccountService _studentAccounts;
 
-        public AuthController(FolderManagementDbContext context, JwtTokenService jwtTokenService)
+        public AuthController(
+            FolderManagementDbContext context,
+            JwtTokenService jwtTokenService,
+            StudentAccountService studentAccounts)
         {
             _context = context;
             _passwordHasher = new PasswordHasher<User>();
             _jwtTokenService = jwtTokenService;
+            _studentAccounts = studentAccounts;
         }
 
         /// <summary>Authenticates credentials and returns a JWT plus user profile.</summary>
@@ -33,7 +38,7 @@ namespace FolderManagementSystemAPI.Controllers
                 return BadRequest(new
                 {
                     success = false,
-                    message = "Email is required."
+                    message = "Email or ARID number is required."
                 });
             }
 
@@ -48,16 +53,33 @@ namespace FolderManagementSystemAPI.Controllers
 
             var email = dto.Email.Trim().ToLower();
 
-            var user = await _context.Users
-                .Include(u => u.Role)
-                .FirstOrDefaultAsync(u => u.Email.ToLower() == email);
+            // Faculty/admin sign in with email; students sign in with their ARID number (no "@").
+            var isAridLogin = !email.Contains('@');
+            User? user;
+            if (isAridLogin)
+            {
+                user = await _studentAccounts.FindLoginByAridAsync(email);
+                if (user == null && await _context.Students.AnyAsync(s => s.AridNo.ToLower() == email))
+                {
+                    // Student added after startup: create the missing login(s), then retry.
+                    await _studentAccounts.EnsureAccountsAsync();
+                    user = await _studentAccounts.FindLoginByAridAsync(email);
+                }
+            }
+            else
+            {
+                user = await _context.Users
+                    .Include(u => u.Role)
+                    .FirstOrDefaultAsync(u => u.Email.ToLower() == email);
+            }
 
+            var invalidMessage = isAridLogin ? "Invalid ARID number or password." : "Invalid email or password.";
             if (user == null || string.IsNullOrWhiteSpace(user.PasswordHash))
             {
                 return Unauthorized(new
                 {
                     success = false,
-                    message = "Invalid email or password."
+                    message = invalidMessage
                 });
             }
 
@@ -72,16 +94,97 @@ namespace FolderManagementSystemAPI.Controllers
                 return Unauthorized(new
                 {
                     success = false,
-                    message = "Invalid email or password."
+                    message = invalidMessage
                 });
             }
 
-            var (token, expiresAtUtc) = _jwtTokenService.CreateToken(user);
+            // A grader is also a student: sign in to the student portal first; the Grader workspace is one tab away.
+            if (string.Equals(user.Role?.RoleName, StudentAccountService.GraderRoleName, StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(user.AridNo))
+            {
+                var studentLogin = await _studentAccounts.FindLoginByAridAsync(user.AridNo);
+                if (studentLogin == null && await _context.Students.AnyAsync(s => s.AridNo.ToLower() == user.AridNo.ToLower()))
+                {
+                    await _studentAccounts.EnsureAccountsAsync();
+                    studentLogin = await _studentAccounts.FindLoginByAridAsync(user.AridNo);
+                }
 
-            return Ok(new
+                if (studentLogin != null)
+                {
+                    user = studentLogin;
+                }
+            }
+
+            return Ok(await BuildSessionAsync(user, "Login successful."));
+        }
+
+        public class SwitchRoleDto
+        {
+            public string Role { get; set; } = string.Empty;
+        }
+
+        /// <summary>
+        /// Switch between the student portal and the grader workspace of the same person (linked by ARID number).
+        /// Needs the current session only — no second password.
+        /// </summary>
+        [Authorize]
+        [HttpPost("switch-role")]
+        public async Task<IActionResult> SwitchRole(SwitchRoleDto dto)
+        {
+            if (!int.TryParse(User.FindFirst(JwtTokenService.UserIdClaim)?.Value, out var currentUserId))
+            {
+                return Unauthorized(new { success = false, message = "Session expired. Please sign in again." });
+            }
+
+            var current = await _context.Users.Include(u => u.Role).FirstOrDefaultAsync(u => u.UserId == currentUserId);
+            if (current == null || string.IsNullOrWhiteSpace(current.AridNo))
+            {
+                return BadRequest(new { success = false, message = "This account has no linked student/grader account." });
+            }
+
+            var target = (dto.Role ?? string.Empty).Trim();
+            User? other = null;
+            if (target.Equals(StudentAccountService.GraderRoleName, StringComparison.OrdinalIgnoreCase))
+            {
+                other = await _studentAccounts.FindGraderByAridAsync(current.AridNo);
+            }
+            else if (target.Equals(StudentAccountService.RoleName, StringComparison.OrdinalIgnoreCase))
+            {
+                other = await _studentAccounts.FindLoginByAridAsync(current.AridNo);
+            }
+
+            if (other == null)
+            {
+                return BadRequest(new { success = false, message = $"You do not have a {target} account." });
+            }
+
+            return Ok(await BuildSessionAsync(other, $"Switched to {other.Role?.RoleName}."));
+        }
+
+        /// <summary>Token + profile; LinkedRoles lists the other role this person can switch to.</summary>
+        private async Task<object> BuildSessionAsync(User user, string message)
+        {
+            var (token, expiresAtUtc) = _jwtTokenService.CreateToken(user);
+            var linkedRoles = new List<string>();
+            var roleName = user.Role?.RoleName;
+            if (!string.IsNullOrWhiteSpace(user.AridNo))
+            {
+                if (string.Equals(roleName, StudentAccountService.RoleName, StringComparison.OrdinalIgnoreCase)
+                    && await _studentAccounts.FindGraderByAridAsync(user.AridNo) != null)
+                {
+                    linkedRoles.Add(StudentAccountService.GraderRoleName);
+                }
+                else if (string.Equals(roleName, StudentAccountService.GraderRoleName, StringComparison.OrdinalIgnoreCase)
+                         && await _studentAccounts.FindLoginByAridAsync(user.AridNo) != null)
+                {
+                    linkedRoles.Add(StudentAccountService.RoleName);
+                }
+            }
+
+            return new
             {
                 success = true,
-                message = "Login successful.",
+                message,
                 token,
                 tokenType = "Bearer",
                 expiresAtUtc,
@@ -91,11 +194,12 @@ namespace FolderManagementSystemAPI.Controllers
                     user.FullName,
                     user.Email,
                     user.RoleId,
-                    RoleName = user.Role?.RoleName,
+                    RoleName = roleName,
                     user.Rank,
-                    user.AridNo
+                    user.AridNo,
+                    LinkedRoles = linkedRoles
                 }
-            });
+            };
         }
     }
 }

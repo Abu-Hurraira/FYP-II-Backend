@@ -659,13 +659,13 @@ public class TeacherWeeklyContentController : ControllerBase
 
         if (file == null || file.Length == 0)
         {
-            return BadRequest(new { message = "Please upload a valid .xlsx Excel file." });
+            return BadRequest(new { message = "Please upload an Excel (.xlsx) or Word (.docx) file." });
         }
 
         var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
-        if (extension != ".xlsx")
+        if (!ImportWorkbook.IsSupported(file.FileName))
         {
-            return BadRequest(new { message = "Only .xlsx Excel files are allowed for now." });
+            return BadRequest(new { message = ImportWorkbook.UnsupportedMessage });
         }
 
         var courseContext = await GetOfferedCourseContextAsync(offeredCourseId);
@@ -726,7 +726,7 @@ public class TeacherWeeklyContentController : ControllerBase
         result.FileId = fileId;
 
         stream.Position = 0;
-        using var workbook = new XLWorkbook(stream);
+        using var workbook = ImportWorkbook.Open(stream, file.FileName);
         var worksheet = workbook.Worksheets.FirstOrDefault();
 
         if (worksheet == null)

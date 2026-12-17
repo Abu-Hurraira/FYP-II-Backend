@@ -78,7 +78,7 @@ public class PLOCLOMappingsController : ControllerBase
                 c.ProgramCourseId == programCourseId &&
                 c.SessionId == effectiveSessionId &&
                 visibleStatuses.Contains(c.ContentStatus ?? ContentStatuses.Draft))
-            .OrderBy(c => c.Clocode)
+            .OrderBy(c => (c.Clocode ?? "").Length).ThenBy(c => c.Clocode)
             .ToListAsync();
 
         // Only PLOs already linked to this course in PLO-Course mapping.
@@ -168,9 +168,10 @@ public class PLOCLOMappingsController : ControllerBase
             return NotFound(new { message = "Program course not found." });
         }
 
-        var canManage = await _permissionService.HasPermissionAsync(
+        var canManage = await _permissionService.HasPermissionInScopeAsync(
             dto.UpdatedByUserId,
             programCourseId,
+            dto.OfferedCourseId,
             TeacherPermissionTypes.ManageCloPloMapping);
 
         if (!canManage)

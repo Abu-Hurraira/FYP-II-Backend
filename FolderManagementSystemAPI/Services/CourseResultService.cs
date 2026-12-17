@@ -316,6 +316,7 @@ public class CourseResultService
         existing.UpdatedAt = DateTime.Now;
         existing.UpdatedByUserId = dto.TeacherUserId;
         await _context.SaveChangesAsync();
+        await RefreshGeneratedResultsAsync(scope.OfferedCourseId);
 
         return (true, string.Empty, await GetSchemeDtoAsync(scope.OfferedCourseId, fixedMarks));
     }
@@ -387,6 +388,7 @@ public class CourseResultService
         existing.UpdatedAt = DateTime.Now;
         existing.UpdatedByUserId = dto.TeacherUserId;
         await _context.SaveChangesAsync();
+        await RefreshGeneratedResultsAsync(scope.OfferedCourseId);
 
         return (true, string.Empty, await GetLabSchemeDtoAsync(scope.OfferedCourseId));
     }
@@ -433,6 +435,7 @@ public class CourseResultService
         existing.UpdatedAt = DateTime.Now;
         existing.UpdatedByUserId = dto.TeacherUserId;
         await _context.SaveChangesAsync();
+        await RefreshGeneratedResultsAsync(scope.OfferedCourseId);
 
         return (true, string.Empty,
             await GetHomeworkSchemeDtoAsync(scope.OfferedCourseId, fixedMarks.HomeworkMarks));
@@ -516,6 +519,54 @@ public class CourseResultService
         grid.GeneratedByUserId = teacherUserId;
         grid.Scheme = readiness.Scheme;
         return (true, string.Empty, grid);
+    }
+
+    /// <summary>
+    /// Results are stored when the teacher generates them. When anything they depend on changes later
+    /// (component marks, homework/lab mapping, best-of, paper marks, attendance), regenerate them so the
+    /// saved result, the award list and the student portal never show stale totals.
+    /// Does nothing if results were never generated or can no longer be generated (e.g. mapping incomplete).
+    /// </summary>
+    public async Task<bool> RefreshGeneratedResultsAsync(int offeredCourseId)
+    {
+        try
+        {
+            var generated = await _context.OfferedCourseResultSchemes
+                .AsNoTracking()
+                .Where(s => s.OfferedCourseId == offeredCourseId && s.LastGeneratedAt != null)
+                .Select(s => new { s.LastGeneratedByUserId, s.UpdatedByUserId })
+                .FirstOrDefaultAsync();
+            if (generated == null)
+            {
+                return false;
+            }
+
+            var generatedBy = generated.LastGeneratedByUserId ?? generated.UpdatedByUserId;
+            if (generatedBy == null)
+            {
+                generatedBy = await _context.OfferedCourses
+                    .AsNoTracking()
+                    .Where(oc => oc.OfferedCourseId == offeredCourseId)
+                    .Select(oc => (int?)oc.TeacherUserId)
+                    .FirstOrDefaultAsync();
+            }
+
+            if (generatedBy == null)
+            {
+                return false;
+            }
+
+            _context.ChangeTracker.Clear();
+            var scope = new CloAttainmentService.OfferedCourseScope { OfferedCourseId = offeredCourseId };
+            var result = await GenerateAsync(scope, generatedBy.Value);
+            return result.Ok;
+        }
+        catch (Exception)
+        {
+            // A refresh must never make the original save fail; the teacher can still regenerate manually.
+            _context.ChangeTracker.Clear();
+            return false;
+        }
     }
 
     public async Task<CourseResultGridDto> GetResultsAsync(CloAttainmentService.OfferedCourseScope scope)
@@ -982,6 +1033,7 @@ public class CourseResultService
         }
 
         await _context.SaveChangesAsync();
+        await RefreshGeneratedResultsAsync(scope.OfferedCourseId);
         return (true, "Saved.", await GetComponentMarksSheetAsync(scope));
     }
 

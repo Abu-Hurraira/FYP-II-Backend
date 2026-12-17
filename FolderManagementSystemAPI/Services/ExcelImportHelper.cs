@@ -22,12 +22,9 @@ public static class ExcelImportHelper
 
     public static string NormalizeHeader(string value)
     {
-        return (value ?? string.Empty)
-            .Trim()
-            .ToLowerInvariant()
-            .Replace(" ", "")
-            .Replace("_", "")
-            .Replace("-", "");
+        // "Reg.#" -> "regno", "Sem No" -> "semno": '#' reads as "no", other punctuation is ignored.
+        var text = (value ?? string.Empty).Trim().ToLowerInvariant().Replace("#", "no");
+        return new string(text.Where(char.IsLetterOrDigit).ToArray());
     }
 
     public static Dictionary<string, int> BuildHeaderMap(IXLRow headerRow)

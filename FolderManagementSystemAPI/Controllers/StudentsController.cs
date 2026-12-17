@@ -185,11 +185,19 @@ namespace FolderManagementSystemAPI.Controllers
                 });
             }
 
-            var arid = dto.AridNo.Trim();
+            var arid = AridNumber.Normalize(dto.AridNo);
+            if (arid == null)
+                return BadRequest(new { success = false, message = AridNumber.FormatHint });
+
             var sessionSectionIds = await _context.Sections
                 .Where(s => s.SessionId == section.SessionId)
                 .Select(s => s.SectionId)
                 .ToListAsync();
+
+            // ARID is unique system-wide: a student with this ARID in another session/program is refused.
+            var aridOwner = await FindAridOwnerAsync(arid, exceptSectionIds: sessionSectionIds);
+            if (aridOwner != null)
+                return BadRequest(new { success = false, message = AridTakenMessage(arid, aridOwner) });
 
             var student = await _context.Students
                 .FirstOrDefaultAsync(s =>
@@ -357,7 +365,14 @@ namespace FolderManagementSystemAPI.Controllers
                 }
             }
 
-            var arid = dto.AridNo.Trim();
+            var arid = AridNumber.Normalize(dto.AridNo);
+            if (arid == null)
+                return BadRequest(new { success = false, message = AridNumber.FormatHint });
+
+            // ARID is unique system-wide (all programs and sessions).
+            var aridOwner = await FindAridOwnerAsync(arid);
+            if (aridOwner != null)
+                return BadRequest(new { success = false, message = AridTakenMessage(arid, aridOwner) });
 
             // Prevent duplicate student in same section
             var duplicate = await _context.Students.AnyAsync(s =>
@@ -450,7 +465,14 @@ namespace FolderManagementSystemAPI.Controllers
                 }
             }
 
-            var arid = dto.AridNo.Trim();
+            var arid = AridNumber.Normalize(dto.AridNo);
+            if (arid == null)
+                return BadRequest(new { success = false, message = AridNumber.FormatHint });
+
+            // ARID is unique system-wide (all programs and sessions).
+            var aridOwner = await FindAridOwnerAsync(arid, exceptStudentId: id);
+            if (aridOwner != null)
+                return BadRequest(new { success = false, message = AridTakenMessage(arid, aridOwner) });
             var targetSectionId = dto.SectionId > 0 ? dto.SectionId : student.SectionId;
 
             var duplicate = await _context.Students.AnyAsync(s =>
@@ -562,8 +584,8 @@ namespace FolderManagementSystemAPI.Controllers
             if (file == null || file.Length == 0)
                 return BadRequest(new { success = false, message = "Excel file is required." });
 
-            if (Path.GetExtension(file.FileName).ToLower() != ".xlsx")
-                return BadRequest(new { success = false, message = "Only .xlsx files are supported." });
+            if (!ImportWorkbook.IsSupported(file.FileName))
+                return BadRequest(new { success = false, message = ImportWorkbook.UnsupportedMessage });
 
             var savedPath = await SaveUploadedFile(file, "student-lists");
             section.StudentListFilePath = savedPath;
@@ -576,7 +598,7 @@ namespace FolderManagementSystemAPI.Controllers
             var seenArids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             using var stream = file.OpenReadStream();
-            using var workbook = new XLWorkbook(stream);
+            using var workbook = ImportWorkbook.Open(stream, file.FileName);
             var worksheet = workbook.Worksheets.FirstOrDefault();
 
             if (worksheet == null)
@@ -612,6 +634,7 @@ namespace FolderManagementSystemAPI.Controllers
             var byArid = existing
                 .GroupBy(s => NormalizeKey(s.AridNo), StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            var aridOwners = await LoadAridOwnersAsync();
 
             for (int i = 1; i < rows.Count; i++)
             {
@@ -637,10 +660,24 @@ namespace FolderManagementSystemAPI.Controllers
                     continue;
                 }
 
+                var standardArid = AridNumber.Normalize(aridNo);
+                if (standardArid == null)
+                {
+                    errors.Add($"Row {rowNumber}: '{aridNo}' is not valid. {AridNumber.FormatHint}");
+                    continue;
+                }
+                aridNo = standardArid;
+
                 var aridKey = NormalizeKey(aridNo);
                 if (!seenArids.Add(aridKey))
                 {
                     skipped++;
+                    continue;
+                }
+
+                if (!byArid.ContainsKey(aridKey) && aridOwners.TryGetValue(aridKey, out var otherOwner))
+                {
+                    errors.Add($"Row {rowNumber}: {AridTakenMessage(aridNo, otherOwner.Owner)}");
                     continue;
                 }
 
@@ -718,8 +755,8 @@ namespace FolderManagementSystemAPI.Controllers
             if (file == null || file.Length == 0)
                 return BadRequest(new { success = false, message = "Excel file is required." });
 
-            if (!string.Equals(Path.GetExtension(file.FileName), ".xlsx", StringComparison.OrdinalIgnoreCase))
-                return BadRequest(new { success = false, message = "Only .xlsx files are supported." });
+            if (!ImportWorkbook.IsSupported(file.FileName))
+                return BadRequest(new { success = false, message = ImportWorkbook.UnsupportedMessage });
 
             await SaveUploadedFile(file, "student-lists");
 
@@ -764,6 +801,7 @@ namespace FolderManagementSystemAPI.Controllers
             var studentsByArid = existingStudents
                 .GroupBy(s => NormalizeKey(s.AridNo), StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            var sessionAridOwners = await LoadAridOwnersAsync();
 
             var offerings = sectionIds.Count == 0
                 ? new List<OfferedCourse>()
@@ -793,7 +831,7 @@ namespace FolderManagementSystemAPI.Controllers
             var touchedUpdatedStudents = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             using var stream = file.OpenReadStream();
-            using var workbook = new XLWorkbook(stream);
+            using var workbook = ImportWorkbook.Open(stream, file.FileName);
             var worksheet = workbook.Worksheets.FirstOrDefault();
             if (worksheet == null)
                 return BadRequest(new { success = false, message = "No worksheet found." });
@@ -812,6 +850,9 @@ namespace FolderManagementSystemAPI.Controllers
             var courseTitleCol = ExcelImportHelper.GetColumnIndex(headerMap, ExcelImportHelper.CourseTitleHeaders);
             var semesterCol = ExcelImportHelper.GetColumnIndex(headerMap, "semester", "session", "term");
             var emailCol = ExcelImportHelper.GetColumnIndex(headerMap, "email", "emailaddress", "mail");
+            // Campus lists often split the section: Discipline (CS) | SemNo (2) | Section (A).
+            var disciplineCol = ExcelImportHelper.GetColumnIndex(headerMap, "discipline", "programcode", "degree");
+            var semNoCol = ExcelImportHelper.GetColumnIndex(headerMap, "semno", "semesterno", "semesternumber", "sem");
 
             if (regCol == 0 || nameCol == 0 || sectionCol == 0)
             {
@@ -846,6 +887,10 @@ namespace FolderManagementSystemAPI.Controllers
                 var courseTitle = courseTitleCol == 0 ? "" : row.Cell(courseTitleCol).GetString().Trim();
                 var semester = semesterCol == 0 ? "" : row.Cell(semesterCol).GetString().Trim();
                 var email = emailCol == 0 ? "" : row.Cell(emailCol).GetString().Trim();
+                sectionName = ComposeSectionName(
+                    sectionName,
+                    disciplineCol == 0 ? "" : row.Cell(disciplineCol).GetString().Trim(),
+                    semNoCol == 0 ? "" : row.Cell(semNoCol).GetString().Trim());
 
                 if (string.IsNullOrWhiteSpace(regNo) &&
                     string.IsNullOrWhiteSpace(stuName) &&
@@ -863,6 +908,14 @@ namespace FolderManagementSystemAPI.Controllers
                     errors.Add($"Row {rowNumber}: Reg_no, StuName, and Section are required.");
                     continue;
                 }
+
+                var standardRegNo = AridNumber.Normalize(regNo);
+                if (standardRegNo == null)
+                {
+                    errors.Add($"Row {rowNumber}: '{regNo}' is not valid. {AridNumber.FormatHint}");
+                    continue;
+                }
+                regNo = standardRegNo;
 
                 if (string.IsNullOrWhiteSpace(courseCode) && string.IsNullOrWhiteSpace(courseTitle))
                 {
@@ -910,6 +963,16 @@ namespace FolderManagementSystemAPI.Controllers
                     var title = courseTitle.Trim();
                     course = catalogCourses.FirstOrDefault(c =>
                         string.Equals(c.CourseTitle.Trim(), title, StringComparison.OrdinalIgnoreCase));
+
+                    // Catalog titles are often shortened ("Object Oriented Prog", "Adv Database Mng Sys").
+                    if (course == null)
+                    {
+                        var candidates = catalogCourses
+                            .Where(c => TitlesMatchAbbreviated(c.CourseTitle, title))
+                            .ToList();
+                        if (candidates.Count == 1)
+                            course = candidates[0];
+                    }
                 }
 
                 if (course == null)
@@ -936,6 +999,12 @@ namespace FolderManagementSystemAPI.Controllers
                 }
 
                 var aridKey = NormalizeKey(regNo);
+                if (!studentsByArid.ContainsKey(aridKey) && sessionAridOwners.TryGetValue(aridKey, out var otherOwner))
+                {
+                    errors.Add($"Row {rowNumber}: {AridTakenMessage(regNo, otherOwner.Owner)}");
+                    continue;
+                }
+
                 Student student;
                 if (studentsByArid.TryGetValue(aridKey, out var existingStudent))
                 {
@@ -1112,6 +1181,94 @@ namespace FolderManagementSystemAPI.Controllers
         private static string NormalizeKey(string value) =>
             value.Trim().ToLowerInvariant();
 
+        /// <summary>
+        /// ARID numbers are unique across the whole system (all programs and sessions).
+        /// Returns "Name (Section, Program)" of the student who already has this ARID, or null.
+        /// </summary>
+        private async Task<string?> FindAridOwnerAsync(string arid, int? exceptStudentId = null, ICollection<int>? exceptSectionIds = null)
+        {
+            var key = NormalizeKey(arid);
+            return await _context.Students.AsNoTracking()
+                .Where(s => s.AridNo.ToLower() == key
+                    && (exceptStudentId == null || s.StudentId != exceptStudentId)
+                    && (exceptSectionIds == null || !exceptSectionIds.Contains(s.SectionId)))
+                .Select(s => s.FullName + " (" + s.Section.SectionName + ", "
+                    + (s.Section.Session.Program.ProgramCode ?? s.Section.Session.Program.ProgramName ?? "") + ")")
+                .FirstOrDefaultAsync();
+        }
+
+        /// <summary>Every ARID already in the system → "Name (Section, Program)", for imports.</summary>
+        private async Task<Dictionary<string, (int SectionId, string Owner)>> LoadAridOwnersAsync()
+        {
+            var rows = await _context.Students.AsNoTracking()
+                .Select(s => new
+                {
+                    s.AridNo,
+                    s.SectionId,
+                    Owner = s.FullName + " (" + s.Section.SectionName + ", "
+                        + (s.Section.Session.Program.ProgramCode ?? s.Section.Session.Program.ProgramName ?? "") + ")"
+                })
+                .ToListAsync();
+            return rows
+                .GroupBy(r => NormalizeKey(r.AridNo))
+                .ToDictionary(g => g.Key, g => (g.First().SectionId, g.First().Owner));
+        }
+
+        /// <summary>
+        /// "A" + SemNo "2" + Discipline "CS" -> "BSCS-2A". A full section name is returned unchanged.
+        /// </summary>
+        private static string ComposeSectionName(string section, string discipline, string semNo)
+        {
+            var letter = (section ?? string.Empty).Trim();
+            if (letter.Length != 1 || !char.IsLetter(letter[0]))
+                return section ?? string.Empty;
+
+            var semDigits = new string((semNo ?? string.Empty).Where(char.IsDigit).ToArray());
+            if (semDigits.Length == 0)
+                return section!;
+
+            var prefix = new string((discipline ?? string.Empty).Where(char.IsLetter).ToArray()).ToUpperInvariant();
+            if (prefix.Length > 0 && !prefix.StartsWith("B"))
+                prefix = "BS" + prefix;
+
+            return prefix.Length > 0
+                ? $"{prefix}-{semDigits}{char.ToUpperInvariant(letter[0])}"
+                : $"{semDigits}{char.ToUpperInvariant(letter[0])}";
+        }
+
+        /// <summary>
+        /// Same number of words, each catalog word an abbreviation of the file word (same first
+        /// letter, letters in order): "Prog" ~ "Programming", "Mng" ~ "Management".
+        /// </summary>
+        private static bool TitlesMatchAbbreviated(string? catalogTitle, string? fileTitle)
+        {
+            static string[] Words(string? t) => System.Text.RegularExpressions.Regex
+                .Split((t ?? string.Empty).ToLowerInvariant(), "[^a-z0-9]+")
+                .Where(w => w.Length > 0 && w != "and" && w != "of" && w != "the" && w != "to" && w != "in")
+                .ToArray();
+
+            var a = Words(catalogTitle);
+            var b = Words(fileTitle);
+            if (a.Length == 0 || a.Length != b.Length)
+                return false;
+
+            for (var i = 0; i < a.Length; i++)
+            {
+                var (shortW, longW) = a[i].Length <= b[i].Length ? (a[i], b[i]) : (b[i], a[i]);
+                if (shortW[0] != longW[0])
+                    return false;
+                var k = 0;
+                foreach (var ch in longW)
+                    if (k < shortW.Length && ch == shortW[k]) k++;
+                if (k != shortW.Length)
+                    return false;
+            }
+            return true;
+        }
+
+        private static string AridTakenMessage(string arid, string owner) =>
+            $"ARID number {arid} is already registered to {owner}. An ARID number can belong to only one student in the system.";
+
         // Helper: Save uploaded file to server
         private async Task<string> SaveUploadedFile(IFormFile file, string folderName)
         {
@@ -1148,7 +1305,7 @@ namespace FolderManagementSystemAPI.Controllers
         // Helper: Normalize header string
         private static string NormalizeHeader(string value)
         {
-            return value.Trim().ToLower().Replace(" ", "").Replace("_", "").Replace("-", "");
+            return ExcelImportHelper.NormalizeHeader(value);
         }
 
         // Helper: Get column index from possible header names

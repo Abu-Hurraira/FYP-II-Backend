@@ -35,10 +35,31 @@ public class CourseFolderProvisioningService
             ?? throw new InvalidOperationException("Database connection string not found.");
     }
 
+    // One lock per offered course: pages load many courses in parallel (and React may request the same
+    // course twice), so two requests could otherwise both create the same master folder and one would fail.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, SemaphoreSlim> CourseLocks = new();
+
     public async Task<CourseFolderRecord> EnsureMasterFolderAsync(
         int offeredCourseId,
         int teacherUserId,
         bool promoteDrafts = true)
+    {
+        var gate = CourseLocks.GetOrAdd(offeredCourseId, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync();
+        try
+        {
+            return await EnsureMasterFolderCoreAsync(offeredCourseId, teacherUserId, promoteDrafts);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task<CourseFolderRecord> EnsureMasterFolderCoreAsync(
+        int offeredCourseId,
+        int teacherUserId,
+        bool promoteDrafts)
     {
         var existing = await GetByOfferedCourseAsync(offeredCourseId);
 

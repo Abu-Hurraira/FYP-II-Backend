@@ -351,12 +351,12 @@ namespace FolderManagementSystemAPI.Controllers
 
             var extension = Path.GetExtension(file.FileName).ToLower();
 
-            if (extension != ".xlsx")
+            if (!ImportWorkbook.IsSupported(file.FileName))
             {
                 return BadRequest(new
                 {
                     success = false,
-                    message = "Only .xlsx Excel files are supported."
+                    message = ImportWorkbook.UnsupportedMessage
                 });
             }
 
@@ -377,7 +377,7 @@ namespace FolderManagementSystemAPI.Controllers
             try
             {
                 using var stream = file.OpenReadStream();
-                using var workbook = new XLWorkbook(stream);
+                using var workbook = ImportWorkbook.Open(stream, file.FileName);
 
                 var worksheet = workbook.Worksheets.FirstOrDefault();
 

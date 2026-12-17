@@ -91,7 +91,7 @@ public class AssessmentsController : ControllerBase
                 c.ProgramCourseId == context.ProgramCourseId &&
                 c.SessionId == context.SessionId &&
                 visibleStatuses.Contains(c.ContentStatus ?? ContentStatuses.Draft))
-            .OrderBy(c => c.Clocode)
+            .OrderBy(c => (c.Clocode ?? "").Length).ThenBy(c => c.Clocode)
             .Select(c => new AssessmentSummaryCloDto
             {
                 CloId = c.Cloid,
@@ -480,9 +480,10 @@ public class AssessmentsController : ControllerBase
             return BadRequest(new { message = ex.Message });
         }
 
-        if (string.IsNullOrWhiteSpace(dto.QuestionNo) || string.IsNullOrWhiteSpace(dto.QuestionText))
+        // Question text is optional: a teacher may upload the question paper and only map CLOs per question number.
+        if (string.IsNullOrWhiteSpace(dto.QuestionNo))
         {
-            return BadRequest(new { message = "Question number and text are required." });
+            return BadRequest(new { message = "Question number is required." });
         }
 
         if (dto.Marks is null or <= 0)
@@ -591,7 +592,7 @@ public class AssessmentsController : ControllerBase
             ParentQuestionId = dto.ParentQuestionId,
             DisplayOrder = displayOrder,
             QuestionNo = dto.QuestionNo.Trim(),
-            QuestionText = dto.QuestionText.Trim(),
+            QuestionText = (dto.QuestionText ?? string.Empty).Trim(),
             Marks = dto.Marks
         };
 
@@ -680,9 +681,10 @@ public class AssessmentsController : ControllerBase
             return BadRequest(new { message = "You do not have permission to edit this assessment." });
         }
 
-        if (string.IsNullOrWhiteSpace(dto.QuestionNo) || string.IsNullOrWhiteSpace(dto.QuestionText))
+        // Question text is optional: a teacher may upload the question paper and only map CLOs per question number.
+        if (string.IsNullOrWhiteSpace(dto.QuestionNo))
         {
-            return BadRequest(new { message = "Question number and text are required." });
+            return BadRequest(new { message = "Question number is required." });
         }
 
         if (dto.Marks is null or <= 0)
@@ -705,7 +707,7 @@ public class AssessmentsController : ControllerBase
         if (hasChildren)
         {
             question.QuestionNo = dto.QuestionNo.Trim();
-            question.QuestionText = dto.QuestionText.Trim();
+            question.QuestionText = (dto.QuestionText ?? string.Empty).Trim();
             if (question.AssessmentQuestionClomappings.Count > 0)
             {
                 _context.AssessmentQuestionClomappings.RemoveRange(question.AssessmentQuestionClomappings);
@@ -766,7 +768,7 @@ public class AssessmentsController : ControllerBase
         }
 
         question.QuestionNo = dto.QuestionNo.Trim();
-        question.QuestionText = dto.QuestionText.Trim();
+        question.QuestionText = (dto.QuestionText ?? string.Empty).Trim();
         question.Marks = dto.Marks;
 
         _context.AssessmentQuestionClomappings.RemoveRange(question.AssessmentQuestionClomappings);
@@ -897,7 +899,8 @@ public class AssessmentsController : ControllerBase
                 await connection.OpenAsync();
 
                 // Replace any prior physical file for this purpose (staging or bucket).
-                if (isSamplePurpose)
+                // A question paper upload also replaces the auto-generated paper.
+                if (isSamplePurpose || purpose == AssessmentFolderSyncService.PurposeQuestion)
                 {
                     var priorFiles = new SqlCommand(@"
                         SELECT f.FileID, f.FilePath
@@ -922,7 +925,12 @@ public class AssessmentsController : ControllerBase
 
                     foreach (var item in prior)
                     {
-                        FolderStoragePath.DeleteExistingFiles(_environment, item.Path);
+                        // The new upload may reuse the same file name; never delete what was just written.
+                        if (!string.Equals(item.Path, relativeFilePath, StringComparison.OrdinalIgnoreCase))
+                        {
+                            FolderStoragePath.DeleteExistingFiles(_environment, item.Path);
+                        }
+
                         var deleteLinks = new SqlCommand(@"
                             DELETE FROM AssessmentFiles WHERE FileID = @FileID;
                             DELETE FROM CourseFolderFiles WHERE FileID = @FileID;
@@ -1177,7 +1185,7 @@ public class AssessmentsController : ControllerBase
         }
 
         var clos = await query
-            .OrderBy(c => c.Clocode)
+            .OrderBy(c => (c.Clocode ?? "").Length).ThenBy(c => c.Clocode)
             .Select(c => new AssessmentAvailableCloDto
             {
                 CloId = c.Cloid,
@@ -1693,11 +1701,6 @@ public class AssessmentsController : ControllerBase
                 return BadRequest(new { message = "Each question needs a question number." });
             }
 
-            if (string.IsNullOrWhiteSpace(question.QuestionText))
-            {
-                return BadRequest(new { message = "Each question needs question text." });
-            }
-
             if (question.Marks is < 0)
             {
                 return BadRequest(new { message = "Question marks cannot be negative." });
@@ -1827,7 +1830,7 @@ public class AssessmentsController : ControllerBase
             var question = new AssessmentQuestion
             {
                 QuestionNo = questionDto.QuestionNo.Trim(),
-                QuestionText = questionDto.QuestionText.Trim(),
+                QuestionText = (questionDto.QuestionText ?? string.Empty).Trim(),
                 Marks = questionDto.Marks
             };
 
@@ -2132,7 +2135,7 @@ public class AssessmentsController : ControllerBase
                         EffectiveCloPercent = Math.Round(pct * design / 100m, 2)
                     };
                 })
-                .OrderBy(m => m.CloCode)
+                .OrderBy(m => (m.CloCode ?? "").Length).ThenBy(m => m.CloCode)
                 .ToList();
 
             return new AssessmentQuestionDto

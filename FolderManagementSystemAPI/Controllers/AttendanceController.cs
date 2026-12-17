@@ -17,13 +17,16 @@ public class AttendanceController : ControllerBase
     private readonly IWebHostEnvironment _environment;
     private readonly GraderAccessService _graderAccess;
     private readonly FolderAutoContentService _folderAutoContent;
+    private readonly CourseResultService _courseResults;
 
     public AttendanceController(
         FolderManagementDbContext context,
         IWebHostEnvironment environment,
         GraderAccessService graderAccess,
-        FolderAutoContentService folderAutoContent)
+        FolderAutoContentService folderAutoContent,
+        CourseResultService courseResults)
     {
+        _courseResults = courseResults;
         _context = context;
         _environment = environment;
         _graderAccess = graderAccess;
@@ -63,9 +66,9 @@ public class AttendanceController : ControllerBase
             return BadRequest(new { message = "Excel file is required." });
         }
 
-        if (!string.Equals(Path.GetExtension(file.FileName), ".xlsx", StringComparison.OrdinalIgnoreCase))
+        if (!ImportWorkbook.IsSupported(file.FileName))
         {
-            return BadRequest(new { message = "Only .xlsx files are supported." });
+            return BadRequest(new { message = ImportWorkbook.UnsupportedMessage });
         }
 
         var roster = await LoadRosterAsync(offeredCourseId);
@@ -97,7 +100,7 @@ public class AttendanceController : ControllerBase
         var errors = new List<string>();
 
         using var stream = file.OpenReadStream();
-        using var workbook = new XLWorkbook(stream);
+        using var workbook = ImportWorkbook.Open(stream, file.FileName);
         var worksheet = workbook.Worksheets.FirstOrDefault();
         if (worksheet == null)
         {
@@ -241,6 +244,7 @@ public class AttendanceController : ControllerBase
 
         var relativePath = await SaveImportedFileAsync(offeredCourseId, file);
         await TryPublishAttendanceToFolderAsync(offeredCourseId, teacherUserId);
+        if (upserted > 0) await _courseResults.RefreshGeneratedResultsAsync(offeredCourseId);
         var sheet = await BuildSheetAsync(access.OfferedCourse!, relativePath);
 
         return Ok(new AttendanceImportResultDto
@@ -331,6 +335,7 @@ public class AttendanceController : ControllerBase
 
         await _context.SaveChangesAsync();
         await TryPublishAttendanceToFolderAsync(offeredCourseId, dto.TeacherUserId);
+        await _courseResults.RefreshGeneratedResultsAsync(offeredCourseId);
         var sheet = await BuildSheetAsync(access.OfferedCourse!);
         return Ok(sheet);
     }

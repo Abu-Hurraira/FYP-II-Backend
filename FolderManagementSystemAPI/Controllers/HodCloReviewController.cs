@@ -76,7 +76,7 @@ public class HodCloReviewController : ControllerBase
                     c.ProgramCourseId == row.ProgramCourseId &&
                     c.SessionId == row.SessionId &&
                     c.ContentStatus == ContentStatuses.PendingReview)
-                .OrderBy(c => c.Clocode)
+                .OrderBy(c => (c.Clocode ?? "").Length).ThenBy(c => c.Clocode)
                 .Select(c => new
                 {
                     cloId = c.Cloid,

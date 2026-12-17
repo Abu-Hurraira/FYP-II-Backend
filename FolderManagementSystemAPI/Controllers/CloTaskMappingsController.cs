@@ -80,7 +80,7 @@ public class CloTaskMappingsController : ControllerBase
                 c.ProgramCourseId == programCourseId &&
                 c.SessionId == effectiveSessionId &&
                 visibleStatuses.Contains(c.ContentStatus ?? ContentStatuses.Draft))
-            .OrderBy(c => c.Clocode)
+            .OrderBy(c => (c.Clocode ?? "").Length).ThenBy(c => c.Clocode)
             .ToListAsync();
 
         var assessmentTypes = await ResolveTaskTypesAsync(programCourseId, effectiveSessionId);
@@ -159,9 +159,10 @@ public class CloTaskMappingsController : ControllerBase
             return BadRequest(new { message = "teacherUserId is required." });
         }
 
-        var canManage = await _permissionService.HasPermissionAsync(
+        var canManage = await _permissionService.HasPermissionInScopeAsync(
             dto.TeacherUserId,
             programCourseId,
+            dto.OfferedCourseId,
             TeacherPermissionTypes.ManageCloTaskMapping);
 
         if (!canManage)
@@ -275,9 +276,10 @@ public class CloTaskMappingsController : ControllerBase
             return BadRequest(new { message = "teacherUserId is required." });
         }
 
-        var canManage = await _permissionService.HasPermissionAsync(
+        var canManage = await _permissionService.HasPermissionInScopeAsync(
             dto.TeacherUserId,
             programCourseId,
+            dto.OfferedCourseId,
             TeacherPermissionTypes.ManageCloTaskMapping);
 
         if (!canManage)
@@ -366,9 +368,10 @@ public class CloTaskMappingsController : ControllerBase
             return NotFound(new { message = "Program course not found." });
         }
 
-        var canManage = await _permissionService.HasPermissionAsync(
+        var canManage = await _permissionService.HasPermissionInScopeAsync(
             dto.UpdatedByUserId,
             programCourseId,
+            dto.OfferedCourseId,
             TeacherPermissionTypes.ManageCloTaskMapping);
 
         if (!canManage)

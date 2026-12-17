@@ -10,11 +10,16 @@ public class CloAttainmentController : ControllerBase
 {
     private readonly CloAttainmentService _service;
     private readonly GraderAccessService _graderAccess;
+    private readonly CourseResultService _courseResults;
 
-    public CloAttainmentController(CloAttainmentService service, GraderAccessService graderAccess)
+    public CloAttainmentController(
+        CloAttainmentService service,
+        GraderAccessService graderAccess,
+        CourseResultService courseResults)
     {
         _service = service;
         _graderAccess = graderAccess;
+        _courseResults = courseResults;
     }
 
     [HttpGet("offered-course/{offeredCourseId:int}/students")]
@@ -79,6 +84,9 @@ public class CloAttainmentController : ControllerBase
         {
             return BadRequest(new { message = save.Message });
         }
+
+        // Paper marks changed: keep an already generated course result in step.
+        await _courseResults.RefreshGeneratedResultsAsync(offeredCourseId);
 
         var sheetResult = await _service.GetMarksSheetAsync(assessmentId, resolved.Scope);
         if (!sheetResult.Ok || sheetResult.Sheet == null)
@@ -223,6 +231,19 @@ public class CloAttainmentController : ControllerBase
         }
 
         return Ok(summary);
+    }
+
+    /// <summary>Student × PLO matrix with per-course PLO attainment and CLO improvement suggestions.</summary>
+    [HttpGet("program/{programId:int}/student/{studentId:int}/plo-matrix")]
+    public async Task<ActionResult<StudentPloMatrixDto>> GetStudentPloMatrix(int programId, int studentId)
+    {
+        var matrix = await _service.GetStudentPloMatrixAsync(programId, studentId);
+        if (matrix == null)
+        {
+            return NotFound(new { message = "Student not found." });
+        }
+
+        return Ok(matrix);
     }
 
 

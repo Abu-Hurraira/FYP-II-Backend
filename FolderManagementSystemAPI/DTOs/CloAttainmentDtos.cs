@@ -309,6 +309,81 @@ public class StudentProgramPloSummaryDto
     public List<string> Warnings { get; set; } = new();
 }
 
+/// <summary>
+/// Program-level PLO matrix for one student (HOD PLO Results).
+/// Course PLO % uses the same formula as the course PLO results:
+///   CLO % = Σ(assessment-type attainment × type share), course PLO % = Σ(CLO % × CLO→PLO mapping %).
+/// Program PLO % = average of the course PLO % values that have results.
+/// </summary>
+public class StudentPloMatrixDto
+{
+    public CloAttainmentStudentDto Student { get; set; } = new();
+    public int ProgramId { get; set; }
+    public string ProgramCode { get; set; } = string.Empty;
+    public string ProgramName { get; set; } = string.Empty;
+    public string SectionName { get; set; } = string.Empty;
+    public decimal FailThresholdPercent { get; set; } = 50m;
+    public List<StudentPloMatrixPloDto> Plos { get; set; } = new();
+    public List<StudentPloMatrixCourseDto> Courses { get; set; } = new();
+    public List<string> Warnings { get; set; } = new();
+}
+
+public class StudentPloMatrixPloDto
+{
+    public int PloId { get; set; }
+    public string PloCode { get; set; } = string.Empty;
+    public string PloDescription { get; set; } = string.Empty;
+    public decimal? Percent { get; set; }
+    public bool Failed { get; set; }
+    /// <summary>Courses of this student mapped to the PLO.</summary>
+    public int MappedCourseCount { get; set; }
+    /// <summary>Mapped courses that already have results (the average's denominator).</summary>
+    public int ResultCourseCount { get; set; }
+    public List<string> Suggestions { get; set; } = new();
+}
+
+public class StudentPloMatrixCourseDto
+{
+    public int OfferedCourseId { get; set; }
+    public string CourseCode { get; set; } = string.Empty;
+    public string CourseTitle { get; set; } = string.Empty;
+    public string SectionName { get; set; } = string.Empty;
+    public string TeacherName { get; set; } = string.Empty;
+    public List<StudentPloMatrixCellDto> Cells { get; set; } = new();
+}
+
+public class StudentPloMatrixCellDto
+{
+    public int PloId { get; set; }
+    public bool Mapped { get; set; }
+    public decimal? Percent { get; set; }
+    public bool Failed { get; set; }
+    public List<StudentPloDetailItemDto> Clos { get; set; } = new();
+}
+
+/// <summary>One student's PLO attainment within one course.</summary>
+public class StudentCoursePloDto
+{
+    public int OfferedCourseId { get; set; }
+    public string CourseCode { get; set; } = string.Empty;
+    public string CourseTitle { get; set; } = string.Empty;
+    public string SectionName { get; set; } = string.Empty;
+    public decimal FailThresholdPercent { get; set; } = 50m;
+    public List<StudentCoursePloItemDto> Plos { get; set; } = new();
+    public List<string> Warnings { get; set; } = new();
+}
+
+public class StudentCoursePloItemDto
+{
+    public int PloId { get; set; }
+    public string PloCode { get; set; } = string.Empty;
+    public string PloDescription { get; set; } = string.Empty;
+    public decimal? Percent { get; set; }
+    public bool Failed { get; set; }
+    public List<StudentPloDetailItemDto> Clos { get; set; } = new();
+    public List<string> Suggestions { get; set; } = new();
+}
+
 public class StudentPloItemDto
 {
     public int PloId { get; set; }

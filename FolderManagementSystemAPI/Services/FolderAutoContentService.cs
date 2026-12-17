@@ -948,7 +948,7 @@ public class FolderAutoContentService
             .AsNoTracking()
             .Where(c => c.ProgramCourseId == programCourseId && c.SessionId == sessionId)
             .Where(c => c.ContentStatus == ContentStatuses.Approved)
-            .OrderBy(c => c.Clocode)
+            .OrderBy(c => (c.Clocode ?? "").Length).ThenBy(c => c.Clocode)
             .ToListAsync();
         if (clos.Count == 0)
         {
@@ -956,7 +956,7 @@ public class FolderAutoContentService
                 .AsNoTracking()
                 .Where(c => c.ProgramCourseId == programCourseId && c.SessionId == sessionId)
                 .Where(c => cloVisible.Contains(c.ContentStatus))
-                .OrderBy(c => c.Clocode)
+                .OrderBy(c => (c.Clocode ?? "").Length).ThenBy(c => c.Clocode)
                 .ToListAsync();
         }
 
@@ -1030,7 +1030,7 @@ public class FolderAutoContentService
         var clos = await _context.Clos
             .Where(c => c.ProgramCourseId == programCourseId && c.SessionId == sessionId)
             .Where(c => c.ContentStatus == ContentStatuses.Approved)
-            .OrderBy(c => c.Clocode)
+            .OrderBy(c => (c.Clocode ?? "").Length).ThenBy(c => c.Clocode)
             .ToListAsync();
 
         if (clos.Count == 0)
@@ -1038,7 +1038,7 @@ public class FolderAutoContentService
             clos = await _context.Clos
                 .Where(c => c.ProgramCourseId == programCourseId && c.SessionId == sessionId)
                 .Where(c => cloVisibleStatuses.Contains(c.ContentStatus))
-                .OrderBy(c => c.Clocode)
+                .OrderBy(c => (c.Clocode ?? "").Length).ThenBy(c => c.Clocode)
                 .ToListAsync();
         }
 
@@ -1124,7 +1124,7 @@ public class FolderAutoContentService
                 c.ProgramCourseId == programCourseId &&
                 c.SessionId == sessionId &&
                 c.ContentStatus == ContentStatuses.Approved)
-            .OrderBy(c => c.Clocode)
+            .OrderBy(c => (c.Clocode ?? "").Length).ThenBy(c => c.Clocode)
             .ToListAsync();
 
         if (clos.Count == 0)
@@ -1187,7 +1187,7 @@ public class FolderAutoContentService
         var clos = await _context.Clos
             .Where(c => c.ProgramCourseId == programCourseId && c.SessionId == sessionId)
             .Where(c => c.ContentStatus == ContentStatuses.Approved)
-            .OrderBy(c => c.Clocode)
+            .OrderBy(c => (c.Clocode ?? "").Length).ThenBy(c => c.Clocode)
             .ToListAsync();
 
         if (clos.Count == 0)
@@ -1195,7 +1195,7 @@ public class FolderAutoContentService
             clos = await _context.Clos
                 .Where(c => c.ProgramCourseId == programCourseId && c.SessionId == sessionId)
                 .Where(c => cloVisibleStatuses.Contains(c.ContentStatus))
-                .OrderBy(c => c.Clocode)
+                .OrderBy(c => (c.Clocode ?? "").Length).ThenBy(c => c.Clocode)
                 .ToListAsync();
         }
 
@@ -1322,7 +1322,7 @@ public class FolderAutoContentService
                 c.ProgramCourseId == programCourseId &&
                 c.SessionId == sessionId &&
                 c.ContentStatus == ContentStatuses.Approved)
-            .OrderBy(c => c.Clocode)
+            .OrderBy(c => (c.Clocode ?? "").Length).ThenBy(c => c.Clocode)
             .ToListAsync();
         var assessmentTypes = await _context.AssessmentTypes
             .Where(t => TaskTypeNames.Contains(t.AssessmentTypeName))

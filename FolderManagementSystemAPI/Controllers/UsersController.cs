@@ -1,3 +1,4 @@
+using FolderManagementSystemAPI.Services;
 ﻿using ClosedXML.Excel;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -167,6 +168,9 @@ namespace FolderManagementSystemAPI.Controllers
             if (role == null)
                 return BadRequest(new { success = false, message = "Invalid role selected." });
 
+            if (!string.IsNullOrWhiteSpace(dto.AridNo) && AridNumber.Normalize(dto.AridNo) == null)
+                return BadRequest(new { success = false, message = AridNumber.FormatHint });
+
             var email = dto.Email.Trim().ToLower();
 
             // Check duplicate email
@@ -183,7 +187,7 @@ namespace FolderManagementSystemAPI.Controllers
                 Email = email,
                 RoleId = dto.RoleId,
                 Rank = string.IsNullOrWhiteSpace(dto.Rank) ? null : dto.Rank.Trim(),
-                AridNo = string.IsNullOrWhiteSpace(dto.AridNo) ? null : dto.AridNo.Trim()
+                AridNo = string.IsNullOrWhiteSpace(dto.AridNo) ? null : AridNumber.Normalize(dto.AridNo)
             };
 
             // Hash password
@@ -230,6 +234,9 @@ namespace FolderManagementSystemAPI.Controllers
             if (role == null)
                 return BadRequest(new { success = false, message = "Invalid role selected." });
 
+            if (!string.IsNullOrWhiteSpace(dto.AridNo) && AridNumber.Normalize(dto.AridNo) == null)
+                return BadRequest(new { success = false, message = AridNumber.FormatHint });
+
             var email = dto.Email.Trim().ToLower();
 
             // Prevent duplicate email
@@ -244,7 +251,7 @@ namespace FolderManagementSystemAPI.Controllers
             user.Email = email;
             user.RoleId = dto.RoleId;
             user.Rank = string.IsNullOrWhiteSpace(dto.Rank) ? null : dto.Rank.Trim();
-            user.AridNo = string.IsNullOrWhiteSpace(dto.AridNo) ? null : dto.AridNo.Trim();
+            user.AridNo = string.IsNullOrWhiteSpace(dto.AridNo) ? null : AridNumber.Normalize(dto.AridNo);
 
             // Update password only if provided
             if (!string.IsNullOrWhiteSpace(dto.Password))
@@ -296,8 +303,8 @@ namespace FolderManagementSystemAPI.Controllers
             if (file == null || file.Length == 0)
                 return BadRequest(new { success = false, message = "Excel file is required." });
 
-            if (Path.GetExtension(file.FileName).ToLower() != ".xlsx")
-                return BadRequest(new { success = false, message = "Only .xlsx Excel files are supported." });
+            if (!ImportWorkbook.IsSupported(file.FileName))
+                return BadRequest(new { success = false, message = ImportWorkbook.UnsupportedMessage });
 
             var insertedUsers = new List<object>();
             var skippedUsers = new List<object>();
@@ -306,7 +313,7 @@ namespace FolderManagementSystemAPI.Controllers
             try
             {
                 using var stream = file.OpenReadStream();
-                using var workbook = new XLWorkbook(stream);
+                using var workbook = ImportWorkbook.Open(stream, file.FileName);
 
                 var worksheet = workbook.Worksheets.FirstOrDefault();
 
@@ -428,7 +435,7 @@ namespace FolderManagementSystemAPI.Controllers
                         Email = email,
                         RoleId = role.RoleId,
                         Rank = string.IsNullOrWhiteSpace(rank) ? null : rank,
-                        AridNo = string.IsNullOrWhiteSpace(aridNo) ? null : aridNo
+                        AridNo = string.IsNullOrWhiteSpace(aridNo) ? null : AridNumber.Normalize(aridNo) ?? aridNo
                     };
 
                     user.PasswordHash = _passwordHasher.HashPassword(user, password);

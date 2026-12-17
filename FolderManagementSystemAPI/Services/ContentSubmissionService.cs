@@ -557,7 +557,7 @@ public class ContentSubmissionService
             throw new InvalidOperationException("This content type cannot be submitted for review.");
         }
 
-        if (!await _permissionService.HasPermissionAsync(teacherUserId, programCourseId, permissionType))
+        if (!await _permissionService.HasPermissionInScopeAsync(teacherUserId, programCourseId, offeredCourseId, permissionType))
         {
             throw new InvalidOperationException("You do not have permission to submit this content.");
         }
@@ -1360,7 +1360,7 @@ public class ContentSubmissionService
                 c.ProgramCourseId == programCourseId &&
                 c.SessionId == sessionId &&
                 c.SubmissionId == submissionId)
-            .OrderBy(c => c.Clocode)
+            .OrderBy(c => (c.Clocode ?? "").Length).ThenBy(c => c.Clocode)
             .Select(c => new CloDto
             {
                 CloId = c.Cloid,
@@ -1568,7 +1568,7 @@ public class ContentSubmissionService
 
         var clos = await _context.Clos
             .Where(c => c.ProgramCourseId == programCourseId && c.SessionId == sessionId)
-            .OrderBy(c => c.Clocode)
+            .OrderBy(c => (c.Clocode ?? "").Length).ThenBy(c => c.Clocode)
             .ToListAsync();
 
         var coursePloIds = await _context.ProgramCoursePlomappings
@@ -1688,7 +1688,7 @@ public class ContentSubmissionService
             .Where(c =>
                 c.ProgramCourseId == programCourseId &&
                 c.SessionId == sessionId)
-            .OrderBy(c => c.Clocode)
+            .OrderBy(c => (c.Clocode ?? "").Length).ThenBy(c => c.Clocode)
             .ToListAsync();
 
         var builtInTypes = await _context.AssessmentTypes

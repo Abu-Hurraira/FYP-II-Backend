@@ -333,16 +333,16 @@ public class OfferedCoursesController : ControllerBase
             return BadRequest(new { message = "Please upload a valid Excel file." });
         }
 
-        if (Path.GetExtension(file.FileName).ToLower() != ".xlsx")
+        if (!ImportWorkbook.IsSupported(file.FileName))
         {
-            return BadRequest(new { message = "Only .xlsx files are allowed." });
+            return BadRequest(new { message = ImportWorkbook.UnsupportedMessage });
         }
 
         using var stream = new MemoryStream();
         await file.CopyToAsync(stream);
         stream.Position = 0;
 
-        using var workbook = new XLWorkbook(stream);
+        using var workbook = ImportWorkbook.Open(stream, file.FileName);
         var worksheet = workbook.Worksheets.FirstOrDefault();
 
         if (worksheet == null)

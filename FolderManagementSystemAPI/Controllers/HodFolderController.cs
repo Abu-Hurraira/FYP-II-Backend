@@ -682,8 +682,10 @@ public class HodFolderController : ControllerBase
                     SELECT COUNT(*)
                     FROM CourseFolderFiles f
                     INNER JOIN CourseFolderDirectories fd ON fd.DirectoryID = f.DirectoryID
-                    WHERE fd.DirectoryID = d.DirectoryID
-                       OR fd.ParentDirectoryID = d.DirectoryID
+                    WHERE (fd.DirectoryID = d.DirectoryID
+                       OR fd.ParentDirectoryID = d.DirectoryID)
+                      -- hidden internal folder (raw sample uploads) is not part of the visible count
+                      AND fd.DirectoryName <> @StagingName
                 ) AS FileCount
             FROM CourseFolderDirectories d
             INNER JOIN CourseFolderTemplateItems t
@@ -694,6 +696,7 @@ public class HodFolderController : ControllerBase
         ", connection);
 
         command.Parameters.AddWithValue("@CourseFolderID", courseFolderId);
+        command.Parameters.AddWithValue("@StagingName", AssessmentFolderLayout.SampleStagingFolderName);
 
         await using var reader = await command.ExecuteReaderAsync();
 

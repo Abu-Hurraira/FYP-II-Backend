@@ -35,7 +35,70 @@ public class NotificationsController : ControllerBase
             })
             .ToListAsync();
 
-        return Ok(notifications);
+        // "Submitted for review" notifications keep their original text; attach the
+        // submission's current status so the list shows Approved / Needs Revision after review.
+        var submissionTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "CLOs", "CloPloMapping", "CloTaskMapping", "WeeklyContent", "MidExam", "FinalExam"
+        };
+        var submissionIds = notifications
+            .Where(n => n.RelatedId.HasValue && submissionTypes.Contains(n.NotificationType ?? string.Empty))
+            .Select(n => n.RelatedId!.Value)
+            .Distinct()
+            .ToList();
+        var folderCourseIds = notifications
+            .Where(n => n.RelatedId.HasValue &&
+                        string.Equals(n.NotificationType, "CourseFolderSubmitted", StringComparison.OrdinalIgnoreCase))
+            .Select(n => n.RelatedId!.Value)
+            .Distinct()
+            .ToList();
+
+        var submissionStatus = submissionIds.Count == 0
+            ? new Dictionary<int, string>()
+            : await _context.ProgramCourseContentSubmissions
+                .AsNoTracking()
+                .Where(s => submissionIds.Contains(s.SubmissionId))
+                .ToDictionaryAsync(s => s.SubmissionId, s => s.SubmissionStatus ?? string.Empty);
+        var folderStatus = folderCourseIds.Count == 0
+            ? new Dictionary<int, string>()
+            : (await _context.CourseFolders
+                .AsNoTracking()
+                .Where(f => folderCourseIds.Contains(f.OfferedCourseId))
+                .Select(f => new { f.OfferedCourseId, f.CourseFolderId, f.FolderStatus })
+                .ToListAsync())
+                .GroupBy(f => f.OfferedCourseId)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(f => f.CourseFolderId).First().FolderStatus ?? string.Empty);
+
+        var result = notifications.Select(n =>
+        {
+            string? currentStatus = null;
+            if (n.RelatedId.HasValue)
+            {
+                if (submissionTypes.Contains(n.NotificationType ?? string.Empty))
+                {
+                    currentStatus = submissionStatus.GetValueOrDefault(n.RelatedId.Value);
+                }
+                else if (string.Equals(n.NotificationType, "CourseFolderSubmitted", StringComparison.OrdinalIgnoreCase))
+                {
+                    currentStatus = folderStatus.GetValueOrDefault(n.RelatedId.Value);
+                }
+            }
+
+            return new
+            {
+                n.NotificationId,
+                n.UserId,
+                n.NotificationTitle,
+                n.NotificationMessage,
+                n.NotificationType,
+                n.RelatedId,
+                n.IsRead,
+                n.CreatedAt,
+                CurrentStatus = currentStatus
+            };
+        });
+
+        return Ok(result);
     }
 
     [HttpPatch("{notificationId:int}/read")]
