@@ -3,6 +3,10 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>
+/// Database table OfferedCourseResultSchemes: result settings of an offered course (marks per component,
+/// best-of counts, last generated).
+/// </summary>
 public class OfferedCourseResultScheme
 {
     [Key]

@@ -1,5 +1,7 @@
+// Data shapes for the attendance sheet of an offered course.
 namespace FolderManagementSystemAPI.DTOs;
 
+/// <summary>The whole attendance sheet: class dates and one row per student.</summary>
 public class AttendanceSheetDto
 {
     public int OfferedCourseId { get; set; }
@@ -10,6 +12,7 @@ public class AttendanceSheetDto
     public List<AttendanceStudentRowDto> Students { get; set; } = new();
 }
 
+/// <summary>One student's row on the attendance sheet.</summary>
 public class AttendanceStudentRowDto
 {
     public int StudentId { get; set; }
@@ -18,6 +21,7 @@ public class AttendanceStudentRowDto
     public List<AttendanceCellDto> Cells { get; set; } = new();
 }
 
+/// <summary>One attendance cell (a student on a date) and its status.</summary>
 public class AttendanceCellDto
 {
     public int? AttendanceId { get; set; }
@@ -25,6 +29,7 @@ public class AttendanceCellDto
     public string Status { get; set; } = string.Empty;
 }
 
+/// <summary>Input: change one student's attendance on one date.</summary>
 public class AttendanceCellUpdateDto
 {
     public int StudentId { get; set; }
@@ -32,12 +37,14 @@ public class AttendanceCellUpdateDto
     public string? Status { get; set; }
 }
 
+/// <summary>Input: save a batch of attendance changes.</summary>
 public class UpdateAttendanceSheetDto
 {
     public int TeacherUserId { get; set; }
     public List<AttendanceCellUpdateDto> Updates { get; set; } = new();
 }
 
+/// <summary>Result of importing an attendance file: counts, errors and the refreshed sheet.</summary>
 public class AttendanceImportResultDto
 {
     public string Message { get; set; } = string.Empty;

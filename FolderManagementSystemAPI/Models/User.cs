@@ -6,6 +6,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>
+/// Database table Users: every login account (admin, teacher, HOD, grader, student) with hashed password and
+/// role.
+/// </summary>
 [Index("Email", Name = "UQ__Users__A9D10534BC5E061E", IsUnique = true)]
 public partial class User
 {

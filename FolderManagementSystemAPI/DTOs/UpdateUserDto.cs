@@ -1,5 +1,6 @@
 ﻿namespace FolderManagementSystemAPI.DTOs
 {
+    /// <summary>Input: edit a user account (password optional).</summary>
     public class UpdateUserDto
     {
         public string FullName { get; set; } = null!;

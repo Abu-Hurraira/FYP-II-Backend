@@ -1,5 +1,8 @@
+// Data shapes for marks entry, CLO-Task design and CLO/PLO attainment results (class, student and program
+// level).
 namespace FolderManagementSystemAPI.DTOs;
 
+/// <summary>A student on the roster of an offered course.</summary>
 public class CloAttainmentStudentDto
 {
     public int StudentId { get; set; }
@@ -7,6 +10,7 @@ public class CloAttainmentStudentDto
     public string AridNo { get; set; } = string.Empty;
 }
 
+/// <summary>A question column on the marks entry sheet.</summary>
 public class MarksSheetQuestionDto
 {
     public int QuestionId { get; set; }
@@ -16,6 +20,7 @@ public class MarksSheetQuestionDto
     public List<string> CloCodes { get; set; } = new();
 }
 
+/// <summary>One student's marks per question on the marks sheet, with total and percentage.</summary>
 public class MarksSheetStudentRowDto
 {
     public int StudentId { get; set; }
@@ -30,6 +35,7 @@ public class MarksSheetStudentRowDto
     public decimal? Percentage { get; set; }
 }
 
+/// <summary>The marks entry sheet of one assessment: questions and student rows.</summary>
 public class AssessmentMarksSheetDto
 {
     public int AssessmentId { get; set; }
@@ -45,12 +51,14 @@ public class AssessmentMarksSheetDto
     public List<MarksSheetStudentRowDto> Students { get; set; } = new();
 }
 
+/// <summary>Input: save marks for many students and questions.</summary>
 public class SaveAssessmentMarksDto
 {
     public int TeacherUserId { get; set; }
     public List<SaveStudentQuestionMarkDto> Marks { get; set; } = new();
 }
 
+/// <summary>Input: one student's marks on one question (null clears it).</summary>
 public class SaveStudentQuestionMarkDto
 {
     public int StudentId { get; set; }
@@ -58,6 +66,7 @@ public class SaveStudentQuestionMarkDto
     public decimal? ObtainedMarks { get; set; }
 }
 
+/// <summary>A CLO column in the CLO-Task design grid.</summary>
 public class CloAssessmentDesignColumnDto
 {
     public int CloId { get; set; }
@@ -65,6 +74,7 @@ public class CloAssessmentDesignColumnDto
     public string CloDescription { get; set; } = string.Empty;
 }
 
+/// <summary>One assessment-type row in the CLO-Task design grid with % per CLO.</summary>
 public class CloAssessmentDesignRowDto
 {
     public int AssessmentTypeId { get; set; }
@@ -72,6 +82,9 @@ public class CloAssessmentDesignRowDto
     public Dictionary<int, decimal?> PercentagesByCloId { get; set; } = new();
 }
 
+/// <summary>
+/// The CLO-Task design grid of a program course and session, with CLO column totals.
+/// </summary>
 public class CloAssessmentDesignDto
 {
     public int ProgramCourseId { get; set; }
@@ -81,6 +94,7 @@ public class CloAssessmentDesignDto
     public Dictionary<int, decimal> CloColumnTotals { get; set; } = new();
 }
 
+/// <summary>Input: save one cell (assessment type x CLO %) of the design grid.</summary>
 public class SaveCloAssessmentDesignCellDto
 {
     public int TeacherUserId { get; set; }
@@ -91,6 +105,9 @@ public class SaveCloAssessmentDesignCellDto
     public decimal? Percentage { get; set; }
 }
 
+/// <summary>
+/// How one assessment type contributed to a CLO's attainment (local % x design share).
+/// </summary>
 public class CloTypeContributionDto
 {
     public string AssessmentTypeName { get; set; } = string.Empty;
@@ -100,6 +117,7 @@ public class CloTypeContributionDto
     public string? Note { get; set; }
 }
 
+/// <summary>Calculated attainment of one CLO with its per-type breakdown.</summary>
 public class CloAttainmentResultItemDto
 {
     public int CloId { get; set; }
@@ -109,6 +127,7 @@ public class CloAttainmentResultItemDto
     public List<CloTypeContributionDto> Contributions { get; set; } = new();
 }
 
+/// <summary>CLO attainment results of a section with warnings.</summary>
 public class CloAttainmentResultsDto
 {
     public int OfferedCourseId { get; set; }
@@ -119,11 +138,13 @@ public class CloAttainmentResultsDto
     public List<string> Warnings { get; set; } = new();
 }
 
+/// <summary>Input: run the CLO attainment calculation.</summary>
 public class CalculateCloAttainmentDto
 {
     public int TeacherUserId { get; set; }
 }
 
+/// <summary>How one CLO contributed to a PLO's attainment (CLO % x mapping %).</summary>
 public class PloCloContributionDto
 {
     public int CloId { get; set; }
@@ -134,6 +155,7 @@ public class PloCloContributionDto
     public string? Note { get; set; }
 }
 
+/// <summary>Calculated attainment of one PLO with its per-CLO breakdown.</summary>
 public class PloAttainmentResultItemDto
 {
     public int PloId { get; set; }
@@ -143,6 +165,7 @@ public class PloAttainmentResultItemDto
     public List<PloCloContributionDto> Contributions { get; set; } = new();
 }
 
+/// <summary>PLO attainment results of a section with warnings.</summary>
 public class PloAttainmentResultsDto
 {
     public int OfferedCourseId { get; set; }
@@ -154,12 +177,14 @@ public class PloAttainmentResultsDto
     public List<string> Warnings { get; set; } = new();
 }
 
+/// <summary>CLO and PLO results returned together after "calculate all".</summary>
 public class SubjectAttainmentBundleDto
 {
     public CloAttainmentResultsDto Clo { get; set; } = new();
     public PloAttainmentResultsDto Plo { get; set; } = new();
 }
 
+/// <summary>One bar of the CLO progress chart on the attainment dashboard.</summary>
 public class CloProgressChartItemDto
 {
     public int CloId { get; set; }
@@ -170,6 +195,7 @@ public class CloProgressChartItemDto
     public List<CloTypeContributionDto> MappedBreakdown { get; set; } = new();
 }
 
+/// <summary>One bar of the PLO progress chart on the attainment dashboard.</summary>
 public class PloProgressChartItemDto
 {
     public int PloId { get; set; }
@@ -180,6 +206,9 @@ public class PloProgressChartItemDto
     public List<PloCloContributionDto> MappedBreakdown { get; set; } = new();
 }
 
+/// <summary>
+/// Attainment dashboard of a section: design grid, attainment cells, CLO/PLO progress and warnings.
+/// </summary>
 public class SubjectAttainmentDashboardDto
 {
     public int OfferedCourseId { get; set; }
@@ -207,6 +236,9 @@ public class AssessmentFolderTypeCountDto
     public int Count { get; set; }
 }
 
+/// <summary>
+/// One task-type x CLO cell of the assessment folder overview (design share, local %, weighted %).
+/// </summary>
 public class AssessmentFolderCompletionCellDto
 {
     public int AssessmentTypeId { get; set; }
@@ -225,6 +257,7 @@ public class AssessmentFolderCompletionCellDto
     public string? Note { get; set; }
 }
 
+/// <summary>Overall covered % of one CLO in the assessment folder overview.</summary>
 public class AssessmentFolderCloSummaryDto
 {
     public int CloId { get; set; }
@@ -236,6 +269,7 @@ public class AssessmentFolderCloSummaryDto
     public decimal? OverallLocalPercent { get; set; }
 }
 
+/// <summary>Assessment folder overview: how well the papers cover the CLO-Task design.</summary>
 public class AssessmentFolderOverviewDto
 {
     public int OfferedCourseId { get; set; }
@@ -248,6 +282,7 @@ public class AssessmentFolderOverviewDto
     public List<string> Warnings { get; set; } = new();
 }
 
+/// <summary>One line of a student's PLO detail (a CLO's obtained vs maximum and pass/fail).</summary>
 public class StudentPloDetailItemDto
 {
     public string Label { get; set; } = string.Empty;
@@ -262,6 +297,7 @@ public class StudentPloDetailItemDto
     public bool Failed { get; set; }
 }
 
+/// <summary>A student's score on one PLO, whether failed, and which CLOs to improve.</summary>
 public class StudentPloScoreDto
 {
     public int PloId { get; set; }
@@ -274,6 +310,7 @@ public class StudentPloScoreDto
     public string PassAdvice { get; set; } = string.Empty;
 }
 
+/// <summary>One student's row in the section's student PLO results.</summary>
 public class StudentPloResultRowDto
 {
     public int StudentId { get; set; }
@@ -286,6 +323,7 @@ public class StudentPloResultRowDto
     public string PassAdvice { get; set; } = string.Empty;
 }
 
+/// <summary>Student PLO results of a section (fail threshold, PLO columns, student rows).</summary>
 public class StudentPloResultsDto
 {
     public int OfferedCourseId { get; set; }
@@ -297,6 +335,7 @@ public class StudentPloResultsDto
     public List<string> Warnings { get; set; } = new();
 }
 
+/// <summary>A student's PLO summary across all their courses in a program.</summary>
 public class StudentProgramPloSummaryDto
 {
     public CloAttainmentStudentDto Student { get; set; } = new();
@@ -328,6 +367,7 @@ public class StudentPloMatrixDto
     public List<string> Warnings { get; set; } = new();
 }
 
+/// <summary>One PLO in a student's program PLO matrix.</summary>
 public class StudentPloMatrixPloDto
 {
     public int PloId { get; set; }
@@ -342,6 +382,7 @@ public class StudentPloMatrixPloDto
     public List<string> Suggestions { get; set; } = new();
 }
 
+/// <summary>One course row in a student's program PLO matrix.</summary>
 public class StudentPloMatrixCourseDto
 {
     public int OfferedCourseId { get; set; }
@@ -352,6 +393,7 @@ public class StudentPloMatrixCourseDto
     public List<StudentPloMatrixCellDto> Cells { get; set; } = new();
 }
 
+/// <summary>One course x PLO cell in a student's PLO matrix.</summary>
 public class StudentPloMatrixCellDto
 {
     public int PloId { get; set; }
@@ -373,6 +415,7 @@ public class StudentCoursePloDto
     public List<string> Warnings { get; set; } = new();
 }
 
+/// <summary>A student's result on one PLO inside one course.</summary>
 public class StudentCoursePloItemDto
 {
     public int PloId { get; set; }
@@ -384,6 +427,7 @@ public class StudentCoursePloItemDto
     public List<string> Suggestions { get; set; } = new();
 }
 
+/// <summary>A student's combined score on one PLO across courses.</summary>
 public class StudentPloItemDto
 {
     public int PloId { get; set; }
@@ -399,6 +443,7 @@ public class StudentPloItemDto
     public List<StudentPloCourseScoreDto> Courses { get; set; } = new();
 }
 
+/// <summary>A student's score on a PLO from one course.</summary>
 public class StudentPloCourseScoreDto
 {
     public int OfferedCourseId { get; set; }
@@ -414,6 +459,7 @@ public class StudentPloCourseScoreDto
     public List<StudentPloCloScoreDto> Clos { get; set; } = new();
 }
 
+/// <summary>A student's score on one CLO.</summary>
 public class StudentPloCloScoreDto
 {
     public int CloId { get; set; }

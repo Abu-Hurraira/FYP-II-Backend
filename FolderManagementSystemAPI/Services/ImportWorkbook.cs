@@ -12,6 +12,7 @@ public static class ImportWorkbook
 {
     public const string SupportedHint = "Excel (.xlsx) or Word (.docx)";
 
+    /// <summary>True for file names ending in .xlsx or .docx.</summary>
     public static bool IsSupported(string? fileName)
     {
         var ext = Path.GetExtension(fileName ?? string.Empty);
@@ -21,6 +22,10 @@ public static class ImportWorkbook
 
     public static string UnsupportedMessage => $"Only {SupportedHint} files are supported.";
 
+    /// <summary>
+    /// Opens an uploaded file as an Excel workbook; a Word file's data table is copied into a one-sheet
+    /// workbook first.
+    /// </summary>
     public static XLWorkbook Open(Stream stream, string? fileName)
     {
         if (!string.Equals(Path.GetExtension(fileName ?? string.Empty), ".docx", StringComparison.OrdinalIgnoreCase))
@@ -96,6 +101,10 @@ public static class ImportWorkbook
         return result;
     }
 
+    /// <summary>
+    /// Reads one Word table as rows of cell text. Merged cells are filled from the cell above and spanned
+    /// cells padded.
+    /// </summary>
     private static List<List<string>> ReadTable(W.Table table)
     {
         var rows = new List<List<string>>();
@@ -125,6 +134,7 @@ public static class ImportWorkbook
         return rows;
     }
 
+    /// <summary>Text of one Word table cell (its paragraphs joined by spaces).</summary>
     private static string CellText(W.TableCell cell)
     {
         var parts = cell.Elements<W.Paragraph>()
@@ -133,6 +143,9 @@ public static class ImportWorkbook
         return Clean(string.Join(" ", parts));
     }
 
+    /// <summary>
+    /// Fallback when the Word file has no table: each line that contains tabs becomes a row.
+    /// </summary>
     private static List<List<string>> ReadTabSeparatedLines(W.Body body)
     {
         var rows = new List<List<string>>();
@@ -150,10 +163,14 @@ public static class ImportWorkbook
         return rows;
     }
 
+    /// <summary>Collapses repeated spaces and non-breaking spaces into single spaces.</summary>
     private static string Clean(string value) =>
         string.Join(" ", (value ?? string.Empty).Replace(' ', ' ')
             .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
+    /// <summary>
+    /// True when two rows have the same cells (used to drop a header repeated on the next page).
+    /// </summary>
     private static bool SameRow(List<string> a, List<string> b) =>
         a.Count == b.Count && a.Zip(b).All(p => string.Equals(p.First, p.Second, StringComparison.OrdinalIgnoreCase));
 }

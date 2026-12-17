@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>Database table PEOs: a Program Educational Objective of a program.</summary>
 [Table("PEOs")]
 public partial class Peo
 {

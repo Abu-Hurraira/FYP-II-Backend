@@ -4,6 +4,9 @@ using QuestPDF.Infrastructure;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Builds a simple PDF (title + plain text) with QuestPDF, used for auto-generated folder documents.
+/// </summary>
 public static class TextPdfGenerator
 {
     static TextPdfGenerator()
@@ -11,6 +14,9 @@ public static class TextPdfGenerator
         QuestPDF.Settings.License = LicenseType.Community;
     }
 
+    /// <summary>
+    /// Returns the PDF bytes for the given title and text ("No content available yet." when empty).
+    /// </summary>
     public static byte[] Generate(string title, string content)
     {
         var body = string.IsNullOrWhiteSpace(content)

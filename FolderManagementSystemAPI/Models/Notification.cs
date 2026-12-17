@@ -3,6 +3,7 @@ using System.Collections.Generic;
 
 namespace WebApplication1.Models.TeacherScaffold;
 
+/// <summary>Database table Notifications: an in-app notification message for one user.</summary>
 public partial class Notification
 {
     public int NotificationId { get; set; }

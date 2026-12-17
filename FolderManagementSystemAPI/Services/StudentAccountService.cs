@@ -22,6 +22,9 @@ public sealed class StudentAccountService
     private readonly ILogger<StudentAccountService> _logger;
     private readonly PasswordHasher<User> _passwordHasher = new();
 
+    /// <summary>
+    /// Keeps the database context, configuration (default student password) and logger.
+    /// </summary>
     public StudentAccountService(
         FolderManagementDbContext context,
         IConfiguration configuration,
@@ -36,6 +39,7 @@ public sealed class StudentAccountService
 
     public static string LoginEmailFor(string aridNo) => $"{NormalizeArid(aridNo)}@{LoginEmailDomain}";
 
+    /// <summary>Makes sure the "Student" role exists and returns its id.</summary>
     public async Task<int> EnsureRoleAsync()
     {
         var role = await _context.Roles.FirstOrDefaultAsync(r => r.RoleName == RoleName);
@@ -67,6 +71,10 @@ public sealed class StudentAccountService
         }
     }
 
+    /// <summary>
+    /// Creates a login account for every student that does not have one yet, using the default password from
+    /// settings.
+    /// </summary>
     private async Task<int> EnsureAccountsCoreAsync()
     {
         var defaultPassword = _configuration["StudentPortal:DefaultPassword"];
@@ -169,12 +177,19 @@ public sealed class StudentAccountStartupService : BackgroundService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<StudentAccountStartupService> _logger;
 
+    /// <summary>
+    /// Background service that creates missing student logins after the web server starts.
+    /// </summary>
     public StudentAccountStartupService(IServiceScopeFactory scopeFactory, ILogger<StudentAccountStartupService> logger)
     {
         _scopeFactory = scopeFactory;
         _logger = logger;
     }
 
+    /// <summary>
+    /// Runs once at start-up without blocking the server: creates missing student accounts and logs the
+    /// result.
+    /// </summary>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // Never hold up the web server: start listening first, then create logins in the background.

@@ -1,5 +1,7 @@
+// Data shapes for teacher screens: course cards, course menu and weekly content.
 namespace FolderManagementSystemAPI.DTOs;
 
+/// <summary>A course card on the teacher dashboard.</summary>
 public class TeacherCourseCardDto
 {
     public int OfferedCourseId { get; set; }
@@ -17,6 +19,7 @@ public class TeacherCourseCardDto
     public decimal? WeeklyProgressPercentage { get; set; }
 }
 
+/// <summary>Completed vs total count for one assessment type.</summary>
 public class AssessmentTypeProgressDto
 {
     public string TypeName { get; set; } = string.Empty;
@@ -24,6 +27,7 @@ public class AssessmentTypeProgressDto
     public int TotalCount { get; set; }
 }
 
+/// <summary>CLO progress badge of a course (approved and completed counts).</summary>
 public class CloProgressDto
 {
     public int TotalCount { get; set; }
@@ -33,6 +37,7 @@ public class CloProgressDto
     public bool IsComplete { get; set; }
 }
 
+/// <summary>The teacher's course menu: permissions, assessment and CLO progress.</summary>
 public class TeacherCourseMenuDto
 {
     public int OfferedCourseId { get; set; }
@@ -47,6 +52,7 @@ public class TeacherCourseMenuDto
     public CloProgressDto? CloProgress { get; set; }
 }
 
+/// <summary>Weekly content of a course: weeks, topics, progress and permissions.</summary>
 public class WeeklyContentDto
 {
     public int OfferedCourseId { get; set; }
@@ -60,6 +66,7 @@ public class WeeklyContentDto
     public List<WeeklyTopicDto> Weeks { get; set; } = new();
 }
 
+/// <summary>One weekly topic (with children and CLO codes) and whether it is completed.</summary>
 public class WeeklyTopicDto
 {
     public int TopicId { get; set; }
@@ -75,6 +82,7 @@ public class WeeklyTopicDto
     public List<string> CloCodes { get; set; } = new();
 }
 
+/// <summary>Input: add a weekly topic or sub-topic.</summary>
 public class AddWeeklyTopicDto
 {
     public int TeacherUserId { get; set; }
@@ -86,12 +94,14 @@ public class AddWeeklyTopicDto
     public List<string>? CloCodes { get; set; }
 }
 
+/// <summary>Input: mark a topic completed or not.</summary>
 public class UpdateTopicProgressDto
 {
     public int TeacherUserId { get; set; }
     public bool IsCompleted { get; set; }
 }
 
+/// <summary>Result of uploading weekly content from Excel/Word.</summary>
 public class UploadWeeklyContentResultDto
 {
     public string Message { get; set; } = string.Empty;
@@ -102,6 +112,7 @@ public class UploadWeeklyContentResultDto
     public List<string> Errors { get; set; } = new();
 }
 
+/// <summary>An earlier session whose weekly topics can be copied.</summary>
 public class WeeklyTopicLoadSchemeDto
 {
     public int SessionId { get; set; }
@@ -112,6 +123,7 @@ public class WeeklyTopicLoadSchemeDto
     public int WeekCount { get; set; }
 }
 
+/// <summary>One topic from an earlier session that can be copied.</summary>
 public class WeeklyTopicLoadItemDto
 {
     public int TopicId { get; set; }
@@ -123,6 +135,7 @@ public class WeeklyTopicLoadItemDto
     public bool AlreadyInCurrent { get; set; }
 }
 
+/// <summary>The copyable topics of one earlier session.</summary>
 public class WeeklyTopicLoadSchemeDetailDto
 {
     public int SessionId { get; set; }
@@ -130,6 +143,7 @@ public class WeeklyTopicLoadSchemeDetailDto
     public List<WeeklyTopicLoadItemDto> Items { get; set; } = new();
 }
 
+/// <summary>Input: copy chosen topics from an earlier session.</summary>
 public class ApplyWeeklyTopicsFromSchemeDto
 {
     public int TeacherUserId { get; set; }
@@ -137,6 +151,7 @@ public class ApplyWeeklyTopicsFromSchemeDto
     public List<int> TopicIds { get; set; } = new();
 }
 
+/// <summary>Result of copying weekly topics.</summary>
 public class ApplyWeeklyTopicsFromSchemeResultDto
 {
     public int CreatedCount { get; set; }

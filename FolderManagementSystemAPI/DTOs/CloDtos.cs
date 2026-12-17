@@ -1,5 +1,7 @@
+// Data shapes for Course Learning Outcomes (CLOs).
 namespace FolderManagementSystemAPI.DTOs;
 
+/// <summary>A CLO of a program course with its approval status.</summary>
 public class CloDto
 {
     public int CloId { get; set; }
@@ -9,6 +11,7 @@ public class CloDto
     public string ContentStatus { get; set; } = string.Empty;
 }
 
+/// <summary>Input: create a CLO.</summary>
 public class CreateCloDto
 {
     public int TeacherUserId { get; set; }
@@ -18,6 +21,7 @@ public class CreateCloDto
     public string CloDescription { get; set; } = string.Empty;
 }
 
+/// <summary>Input: edit a CLO's code or description.</summary>
 public class UpdateCloDto
 {
     public int TeacherUserId { get; set; }
@@ -26,6 +30,7 @@ public class UpdateCloDto
     public int? OfferedCourseId { get; set; }
 }
 
+/// <summary>Result of importing CLOs from Excel/Word.</summary>
 public class CloImportResultDto
 {
     public string Message { get; set; } = string.Empty;

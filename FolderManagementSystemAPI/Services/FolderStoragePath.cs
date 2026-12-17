@@ -1,7 +1,15 @@
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Finds where course folder files live on disk (under wwwroot or the project root) and reads/writes them
+/// there.
+/// </summary>
 public static class FolderStoragePath
 {
+    /// <summary>
+    /// Possible full disk paths for a stored relative path: wwwroot first for "course-folders/...", the
+    /// project root first otherwise.
+    /// </summary>
     public static IEnumerable<string> GetCandidates(IWebHostEnvironment environment, string relativePath)
     {
         var normalized = (relativePath ?? string.Empty)
@@ -39,6 +47,9 @@ public static class FolderStoragePath
         return seen;
     }
 
+    /// <summary>
+    /// The first candidate path that exists, or the preferred one when none exists yet.
+    /// </summary>
     public static string Resolve(IWebHostEnvironment environment, string relativePath)
     {
         var candidates = GetCandidates(environment, relativePath).ToList();
@@ -53,6 +64,9 @@ public static class FolderStoragePath
         return candidates[0];
     }
 
+    /// <summary>
+    /// The full path of the file when it exists in any candidate location, otherwise null.
+    /// </summary>
     public static string? ResolveExistingFile(IWebHostEnvironment environment, string relativePath)
     {
         foreach (var candidate in GetCandidates(environment, relativePath))
@@ -93,6 +107,9 @@ public static class FolderStoragePath
         return null;
     }
 
+    /// <summary>
+    /// Writes the file to every candidate location (creating folders) and returns the first path written.
+    /// </summary>
     public static string WriteAllBytes(IWebHostEnvironment environment, string relativePath, byte[] bytes)
     {
         string? first = null;
@@ -111,6 +128,7 @@ public static class FolderStoragePath
         return first ?? Resolve(environment, relativePath);
     }
 
+    /// <summary>Deletes the file from every candidate location where it exists.</summary>
     public static void DeleteExistingFiles(IWebHostEnvironment environment, string relativePath)
     {
         foreach (var candidate in GetCandidates(environment, relativePath))

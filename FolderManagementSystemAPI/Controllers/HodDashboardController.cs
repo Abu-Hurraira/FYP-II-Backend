@@ -1,3 +1,5 @@
+// API for the HOD dashboard: course list (paged), per-course dashboards, section cards and submitted folders
+// waiting for review.
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using FolderManagementSystemAPI.Services;
@@ -8,6 +10,7 @@ using System.Security.Claims;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/HodDashboard.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class HodDashboardController : ControllerBase
@@ -17,6 +20,7 @@ public class HodDashboardController : ControllerBase
     private readonly HodCoursesDashboardService _dashboardService;
     private readonly string _connectionString;
 
+    /// <summary>Receives the database context and the permission and dashboard services.</summary>
     public HodDashboardController(
         FolderManagementDbContext context,
         TeacherPermissionService permissionService,
@@ -29,6 +33,7 @@ public class HodDashboardController : ControllerBase
             ?? throw new InvalidOperationException("Database connection string not found.");
     }
 
+    /// <summary>GET courses: paged/searchable list of courses for the HOD dashboard.</summary>
     [HttpGet("courses")]
     public async Task<ActionResult<HodDashboardCoursesPageDto>> GetCoursesPage(
         [FromQuery] int page = 1,
@@ -181,6 +186,7 @@ public class HodDashboardController : ControllerBase
         });
     }
 
+    /// <summary>GET {hodUserId}/courses: summary of all courses for the HOD.</summary>
     [HttpGet("{hodUserId:int}/courses")]
     public async Task<ActionResult<IEnumerable<HodCourseSummaryDto>>> GetHodCourses(int hodUserId)
     {
@@ -216,6 +222,7 @@ public class HodDashboardController : ControllerBase
         return Ok(summaries);
     }
 
+    /// <summary>GET {hodUserId}/courses-dashboard: progress summary of all courses.</summary>
     [HttpGet("{hodUserId:int}/courses-dashboard")]
     public async Task<ActionResult<HodCoursesDashboardDto>> GetCoursesDashboard(int hodUserId)
     {
@@ -229,6 +236,7 @@ public class HodDashboardController : ControllerBase
         return Ok(dashboard);
     }
 
+    /// <summary>GET {hodUserId}/courses-dashboard/{courseId}: detailed dashboard of one course.</summary>
     [HttpGet("{hodUserId:int}/courses-dashboard/{courseId:int}")]
     public async Task<ActionResult<HodCourseDashboardBlockDto>> GetCourseDashboardDetail(
         int hodUserId,
@@ -248,6 +256,7 @@ public class HodDashboardController : ControllerBase
         return Ok(detail);
     }
 
+    /// <summary>GET {hodUserId}/courses/{courseId}/offerings: section cards of one course.</summary>
     [HttpGet("{hodUserId:int}/courses/{courseId:int}/offerings")]
     public async Task<ActionResult<IEnumerable<HodCourseCardDto>>> GetHodCourseOfferings(
         int hodUserId,
@@ -293,6 +302,9 @@ public class HodDashboardController : ControllerBase
         return Ok(result);
     }
 
+    /// <summary>
+    /// GET {hodUserId}/submitted-folders: course folders submitted and waiting for HOD review.
+    /// </summary>
     [HttpGet("{hodUserId:int}/submitted-folders")]
     public async Task<ActionResult<IEnumerable<HodSubmittedReviewDto>>> GetSubmittedFoldersForReview(
         int hodUserId,
@@ -369,6 +381,7 @@ public class HodDashboardController : ControllerBase
         return Ok(result);
     }
 
+    /// <summary>True when the user exists and has the HOD role.</summary>
     private async Task<bool> IsValidHodAsync(int hodUserId)
     {
         return await _context.Users
@@ -376,6 +389,7 @@ public class HodDashboardController : ControllerBase
             .AnyAsync(u => u.UserId == hodUserId && u.Role.RoleName == "HOD");
     }
 
+    /// <summary>Folder status as Submitted, Approved, Rejected or Open.</summary>
     private static string NormalizeFolderStatus(string? status)
     {
         return status switch
@@ -387,6 +401,7 @@ public class HodDashboardController : ControllerBase
         };
     }
 
+    /// <summary>Builds one section card (teacher, folder status, progress, permissions).</summary>
     private async Task<HodCourseCardDto> BuildCourseCardAsync(OfferedCourse oc)
     {
         var programId = oc.Section.Session.ProgramId;
@@ -453,6 +468,7 @@ public class HodDashboardController : ControllerBase
         };
     }
 
+    /// <summary>Gets (or creates) the program-course link ID for a program and course.</summary>
     private async Task<int> EnsureProgramCourseAsync(int programId, int courseId)
     {
         await using var connection = new SqlConnection(_connectionString);
@@ -486,6 +502,7 @@ public class HodDashboardController : ControllerBase
         return Convert.ToInt32(await insertCommand.ExecuteScalarAsync());
     }
 
+    /// <summary>IDs of the other sections of the same course in the same program and session.</summary>
     private async Task<List<int>> GetComparableOfferedCourseIdsAsync(
         int programId,
         int courseId,
@@ -521,6 +538,7 @@ public class HodDashboardController : ControllerBase
         return ids;
     }
 
+    /// <summary>Adds missing topic-progress rows (not completed) for each section.</summary>
     private async Task EnsureProgressRowsForAllAsync(
         int programCourseId,
         int sessionId,
@@ -556,6 +574,7 @@ public class HodDashboardController : ControllerBase
         }
     }
 
+    /// <summary>IDs of the lowest-level weekly topics of the course in the session.</summary>
     private async Task<List<int>> GetLeafTopicIdsAsync(int programCourseId, int sessionId)
     {
         var ids = new List<int>();
@@ -589,6 +608,7 @@ public class HodDashboardController : ControllerBase
         return ids;
     }
 
+    /// <summary>Which topics each section has completed (key "section|topic").</summary>
     private async Task<Dictionary<string, bool>> GetProgressMapAsync(List<int> offeredCourseIds)
     {
         var map = new Dictionary<string, bool>();
@@ -623,6 +643,7 @@ public class HodDashboardController : ControllerBase
         return map;
     }
 
+    /// <summary>The section's folder status label (Open when there is no folder).</summary>
     private async Task<string> GetFolderStatusLabelAsync(int offeredCourseId)
     {
         await using var connection = new SqlConnection(_connectionString);
@@ -650,6 +671,7 @@ public class HodDashboardController : ControllerBase
             : "Open";
     }
 
+    /// <summary>Basic info of the section's course folder (ID, status).</summary>
     private async Task<CourseFolderInfo?> GetCourseFolderInfoAsync(int offeredCourseId)
     {
         await using var connection = new SqlConnection(_connectionString);
@@ -680,6 +702,7 @@ public class HodDashboardController : ControllerBase
         };
     }
 
+    /// <summary>Date of the latest file submitted to the folder.</summary>
     private async Task<DateTime?> GetLatestSubmissionDateAsync(int courseFolderId)
     {
         await using var connection = new SqlConnection(_connectionString);
@@ -704,6 +727,7 @@ public class HodDashboardController : ControllerBase
         return Convert.ToDateTime(result);
     }
 
+    /// <summary>Folder progress: percent of folder sections that have files.</summary>
     private async Task<int> GetFolderProgressPercentAsync(int courseFolderId)
     {
         await using var connection = new SqlConnection(_connectionString);
@@ -733,9 +757,11 @@ public class HodDashboardController : ControllerBase
         return total == 0 ? 0 : (int)Math.Round(withFiles * 100m / total);
     }
 
+    /// <summary>True when the section name means section "A".</summary>
     private static bool IsSectionAName(string? sectionName) =>
         SectionNameFormatter.IsSectionA(sectionName);
 
+    /// <summary>Basic info about a course folder.</summary>
     private sealed class CourseFolderInfo
     {
         public int CourseFolderId { get; set; }

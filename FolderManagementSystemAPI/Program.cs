@@ -1,3 +1,6 @@
+// App startup: reads JWT settings, registers controllers (login required on every endpoint + caller-ID and
+// student-scope filters), Swagger, the SQL Server database, JWT authentication, all services and CORS, then
+// starts the web API.
 using System.Text;
 using FolderManagementSystemAPI.Models;
 using FolderManagementSystemAPI.Options;

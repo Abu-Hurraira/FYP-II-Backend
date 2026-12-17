@@ -1,5 +1,6 @@
 ﻿namespace FolderManagementSystemAPI.DTOs
 {
+    /// <summary>Input: edit a section.</summary>
     public class UpdateSectionDto
     {
         public int SessionId { get; set; }

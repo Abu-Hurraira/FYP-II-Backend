@@ -1,3 +1,5 @@
+// API for a course section's attendance sheet: view, import from Excel/Word, edit, and publish the attendance
+// record into the course folder.
 using System.Globalization;
 using ClosedXML.Excel;
 using FolderManagementSystemAPI.DTOs;
@@ -9,6 +11,7 @@ using WebApplication1.Models.TeacherScaffold;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/Attendance/offered-course/{id}.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class AttendanceController : ControllerBase
@@ -19,6 +22,7 @@ public class AttendanceController : ControllerBase
     private readonly FolderAutoContentService _folderAutoContent;
     private readonly CourseResultService _courseResults;
 
+    /// <summary>Receives the database context, environment and folder auto-content service.</summary>
     public AttendanceController(
         FolderManagementDbContext context,
         IWebHostEnvironment environment,
@@ -33,6 +37,7 @@ public class AttendanceController : ControllerBase
         _folderAutoContent = folderAutoContent;
     }
 
+    /// <summary>GET offered-course/{id}: the attendance sheet (students x dates).</summary>
     [HttpGet("offered-course/{offeredCourseId:int}")]
     public async Task<ActionResult<AttendanceSheetDto>> GetSheet(
         int offeredCourseId,
@@ -48,6 +53,10 @@ public class AttendanceController : ControllerBase
         return Ok(sheet);
     }
 
+    /// <summary>
+    /// POST offered-course/{id}/import: imports attendance from an uploaded file (one column per date, or Date + Status
+    /// columns).
+    /// </summary>
     [HttpPost("offered-course/{offeredCourseId:int}/import")]
     [Consumes("multipart/form-data")]
     public async Task<ActionResult<AttendanceImportResultDto>> ImportSheet(
@@ -258,6 +267,10 @@ public class AttendanceController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// Tries to publish the attendance record into the course folder; a failure (e.g. locked folder) does not
+    /// undo the save.
+    /// </summary>
     private async Task TryPublishAttendanceToFolderAsync(int offeredCourseId, int teacherUserId)
     {
         try
@@ -270,6 +283,7 @@ public class AttendanceController : ControllerBase
         }
     }
 
+    /// <summary>PUT offered-course/{id}: saves attendance changes made in the sheet.</summary>
     [HttpPut("offered-course/{offeredCourseId:int}")]
     public async Task<ActionResult<AttendanceSheetDto>> UpdateSheet(
         int offeredCourseId,
@@ -340,6 +354,7 @@ public class AttendanceController : ControllerBase
         return Ok(sheet);
     }
 
+    /// <summary>Adds or updates one student's attendance record for a date.</summary>
     private void UpsertRecord(
         Dictionary<(int StudentId, DateOnly Date), AttendanceRecord> existingLookup,
         int offeredCourseId,
@@ -372,6 +387,7 @@ public class AttendanceController : ControllerBase
         }
     }
 
+    /// <summary>Builds the attendance sheet response (students, dates, statuses).</summary>
     private async Task<AttendanceSheetDto> BuildSheetAsync(OfferedCourse offeredCourse, string? sheetPath = null)
     {
         var students = await LoadRosterAsync(offeredCourse.OfferedCourseId);
@@ -437,6 +453,7 @@ public class AttendanceController : ControllerBase
         };
     }
 
+    /// <summary>Loads the students enrolled in the section, sorted by ARID number then name.</summary>
     private async Task<List<Student>> LoadRosterAsync(int offeredCourseId)
     {
         return await (
@@ -447,6 +464,9 @@ public class AttendanceController : ControllerBase
             select student).ToListAsync();
     }
 
+    /// <summary>
+    /// Checks the section exists and teacherUserId is given; returns the course or an error.
+    /// </summary>
     private async Task<(OfferedCourse? OfferedCourse, ActionResult? Error)> EnsureAccessAsync(
         int offeredCourseId,
         int? teacherUserId)
@@ -491,6 +511,7 @@ public class AttendanceController : ControllerBase
         return (offeredCourse, null);
     }
 
+    /// <summary>Saves the uploaded attendance file to disk and returns its path.</summary>
     private async Task<string?> SaveImportedFileAsync(int offeredCourseId, IFormFile file)
     {
         try
@@ -514,6 +535,9 @@ public class AttendanceController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// Turns P/A/L, yes/no, 1/0 etc. into "Present", "Absent" or "Leave" (null if unknown).
+    /// </summary>
     private static string? NormalizeStatus(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
@@ -534,6 +558,7 @@ public class AttendanceController : ControllerBase
         };
     }
 
+    /// <summary>Reads a date from text in several common formats.</summary>
     private static bool TryParseDate(string? raw, out DateOnly date)
     {
         date = default;
@@ -583,6 +608,7 @@ public class AttendanceController : ControllerBase
         return false;
     }
 
+    /// <summary>Finds the column number of the first matching header name.</summary>
     private static int GetColumnIndex(Dictionary<string, int> headerMap, string[] candidates)
     {
         foreach (var candidate in candidates)
@@ -596,6 +622,7 @@ public class AttendanceController : ControllerBase
         return 0;
     }
 
+    /// <summary>Simplifies a header name for comparing (lowercase, without spaces, _, - and dots).</summary>
     private static string NormalizeHeader(string value) =>
         value.Trim().ToLowerInvariant()
             .Replace(" ", "")
@@ -603,6 +630,7 @@ public class AttendanceController : ControllerBase
             .Replace("-", "")
             .Replace(".", "");
 
+    /// <summary>Trims and lowercases a value for comparing keys.</summary>
     private static string NormalizeKey(string value) =>
         value.Trim().ToLowerInvariant().Replace(" ", "").Replace("-", "");
 }

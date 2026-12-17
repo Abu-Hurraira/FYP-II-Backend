@@ -3,6 +3,9 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>
+/// Database table OutcomeCatalogVersionItems: one PLO/PEO row inside a saved outcome catalog version.
+/// </summary>
 [Table("OutcomeCatalogVersionItems")]
 public class OutcomeCatalogVersionItem
 {

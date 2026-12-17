@@ -4,8 +4,14 @@ using System.Text;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Builds the Award List Word document (official marks sheet of a course for the exam branch).
+/// </summary>
 public static class AwardListWordGenerator
 {
+    /// <summary>
+    /// Header details of the award list (course, credit hours, instructor, semester ...).
+    /// </summary>
     public sealed record HeaderInfo(
         string CourseCode,
         string CourseTitle,
@@ -15,6 +21,7 @@ public static class AwardListWordGenerator
         string Discipline,
         string Section);
 
+    /// <summary>One student's row: marks per component, totals, grade and quality points.</summary>
     public sealed record StudentRow(
         int SrNo,
         string RegNo,
@@ -29,6 +36,7 @@ public static class AwardListWordGenerator
         string Grade,
         decimal QPoint);
 
+    /// <summary>Maximum marks of each component (shown in the column headers).</summary>
     public sealed record MaxMarks(
         decimal Mid,
         decimal Hw,
@@ -37,6 +45,7 @@ public static class AwardListWordGenerator
         decimal Prac,
         decimal Grand);
 
+    /// <summary>Returns the .docx bytes of the award list.</summary>
     public static byte[] Generate(
         HeaderInfo header,
         MaxMarks max,
@@ -56,6 +65,7 @@ public static class AwardListWordGenerator
         return stream.ToArray();
     }
 
+    /// <summary>Writes one XML part into the .docx zip package.</summary>
     private static void WriteEntry(ZipArchive zip, string name, string xml)
     {
         var entry = zip.CreateEntry(name, CompressionLevel.Optimal);
@@ -63,6 +73,9 @@ public static class AwardListWordGenerator
         writer.Write(xml);
     }
 
+    /// <summary>
+    /// Builds the main document XML (title, meta table, results table, grade summary, signatures).
+    /// </summary>
     private static string BuildDocumentXml(
         HeaderInfo header,
         MaxMarks max,
@@ -129,6 +142,7 @@ public static class AwardListWordGenerator
         return sb.ToString();
     }
 
+    /// <summary>Table with course details on the left and right.</summary>
     private static string BuildMetaTable(HeaderInfo header)
     {
         var left = new[]
@@ -180,6 +194,7 @@ public static class AwardListWordGenerator
         return sb.ToString();
     }
 
+    /// <summary>The main results table with one row per student.</summary>
     private static string BuildResultsTable(MaxMarks max, IReadOnlyList<StudentRow> students)
     {
         const int sr = 700;
@@ -271,6 +286,7 @@ public static class AwardListWordGenerator
         return sb.ToString();
     }
 
+    /// <summary>XML that opens a table, with or without borders.</summary>
     private static string StartTable(bool borders) =>
         borders
             ? """
@@ -302,6 +318,7 @@ public static class AwardListWordGenerator
                 </w:tblPr>
               """;
 
+    /// <summary>XML of a header cell (can span columns or merge vertically).</summary>
     private static string HeaderCell(
         string text,
         int width,
@@ -344,6 +361,7 @@ public static class AwardListWordGenerator
             """;
     }
 
+    /// <summary>XML of a body cell (alignment, bold, optional black fill).</summary>
     private static string BodyCell(
         string text,
         int width,
@@ -374,6 +392,7 @@ public static class AwardListWordGenerator
             """;
     }
 
+    /// <summary>XML of a meta label cell.</summary>
     private static string MetaLabelCell(string text, int width) =>
         $"""
         <w:tc>
@@ -387,6 +406,7 @@ public static class AwardListWordGenerator
         </w:tc>
         """;
 
+    /// <summary>XML of a meta value cell.</summary>
     private static string MetaValueCell(string text, int width) =>
         $"""
         <w:tc>
@@ -400,6 +420,7 @@ public static class AwardListWordGenerator
         </w:tc>
         """;
 
+    /// <summary>XML of one formatted paragraph.</summary>
     private static string Paragraph(
         string text,
         bool bold,
@@ -423,6 +444,7 @@ public static class AwardListWordGenerator
             """;
     }
 
+    /// <summary>Shows a number without decimals when whole, else with 2 decimals.</summary>
     private static string Fmt(decimal value) =>
         value == decimal.Truncate(value) ? value.ToString("0") : value.ToString("0.00");
 

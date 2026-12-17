@@ -1,15 +1,18 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿// API to read user roles (Admin, HOD, Teacher, Grader, Student ...): list, by ID, by name and dropdown.
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using FolderManagementSystemAPI.Models;
 
 namespace FolderManagementSystemAPI.Controllers
 {
+    /// <summary>Read-only endpoints under api/Roles.</summary>
     [Route("api/[controller]")]
     [ApiController]
     public class RolesController : ControllerBase
     {
         private readonly FolderManagementDbContext _context;
 
+        /// <summary>Receives the database context.</summary>
         public RolesController(FolderManagementDbContext context)
         {
             _context = context;

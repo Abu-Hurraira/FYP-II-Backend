@@ -5,12 +5,19 @@ using System.Text.RegularExpressions;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Builds the CLO-GA (graduate attributes / PLO) mapping Word document of a course: CLOs ticked against PLO
+/// letters.
+/// </summary>
 public static class CloGaMappingWordGenerator
 {
+    /// <summary>A program outcome (PLO) shown as a letter (a, b, c ...) with its description.</summary>
     public sealed record ProgramOutcome(string Letter, string Description);
 
+    /// <summary>One CLO row with the PLO letters it maps to.</summary>
     public sealed record CloRow(string Number, string Description, IReadOnlySet<string> MappedLetters);
 
+    /// <summary>Returns the .docx bytes of the CLO-GA mapping document.</summary>
     public static byte[] Generate(
         string programName,
         string courseTitle,
@@ -31,6 +38,9 @@ public static class CloGaMappingWordGenerator
         return stream.ToArray();
     }
 
+    /// <summary>
+    /// Letter used for a PLO column: the PLO code when it is one letter, else a, b, c ... by position.
+    /// </summary>
     public static string LetterForPlo(string? ploCode, int index)
     {
         var code = (ploCode ?? string.Empty).Trim();
@@ -48,6 +58,9 @@ public static class CloGaMappingWordGenerator
         return ((char)('a' + Math.Clamp(index, 0, 25))).ToString();
     }
 
+    /// <summary>
+    /// Number used for a CLO row: the digits in its code (CLO3 -> 3), else its position.
+    /// </summary>
     public static string NumberForClo(string? cloCode, int index)
     {
         var match = Regex.Match(cloCode ?? string.Empty, @"\d+");
@@ -59,6 +72,7 @@ public static class CloGaMappingWordGenerator
         return (index + 1).ToString();
     }
 
+    /// <summary>Writes one XML part into the .docx zip package.</summary>
     private static void WriteEntry(ZipArchive zip, string name, string xml)
     {
         var entry = zip.CreateEntry(name, CompressionLevel.Optimal);
@@ -66,6 +80,7 @@ public static class CloGaMappingWordGenerator
         writer.Write(xml);
     }
 
+    /// <summary>Builds the main document XML (heading, PLO list and the CLO x PLO tick table).</summary>
     private static string BuildDocumentXml(
         string programName,
         string courseTitle,
@@ -143,6 +158,7 @@ public static class CloGaMappingWordGenerator
         return sb.ToString();
     }
 
+    /// <summary>XML that opens a full-width bordered table.</summary>
     private static string StartTable() =>
         """
         <w:tbl>
@@ -159,9 +175,11 @@ public static class CloGaMappingWordGenerator
           </w:tblPr>
         """;
 
+    /// <summary>Centered paragraph helper.</summary>
     private static string CenteredParagraph(string text, bool bold, int size) =>
         Paragraph(text, bold, size, align: "center", before: 80, after: 80);
 
+    /// <summary>XML of one formatted paragraph.</summary>
     private static string Paragraph(
         string text,
         bool bold,
@@ -185,6 +203,7 @@ public static class CloGaMappingWordGenerator
             """;
     }
 
+    /// <summary>XML of one table cell (optionally spanning several columns).</summary>
     private static string Cell(
         string text,
         int width,

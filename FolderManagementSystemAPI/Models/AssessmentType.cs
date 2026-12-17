@@ -3,6 +3,10 @@ using System.Collections.Generic;
 
 namespace WebApplication1.Models.TeacherScaffold;
 
+/// <summary>
+/// Database table AssessmentTypes: kinds of assessment (Assignment, Quiz, Mid, Final, Lab, plus custom task
+/// types).
+/// </summary>
 public partial class AssessmentType
 {
     public int AssessmentTypeId { get; set; }

@@ -1,3 +1,6 @@
+// API for assessments (assignments, quizzes, mid, final) of a course section: list/summary, create, edit
+// details, questions with CLO mapping, file uploads, question-paper reading, setup complete/reopen, and copying
+// from an earlier scheme.
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using FolderManagementSystemAPI.Services;
@@ -8,6 +11,7 @@ using WebApplication1.Models.TeacherScaffold;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/Assessments.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class AssessmentsController : ControllerBase
@@ -31,6 +35,10 @@ public class AssessmentsController : ControllerBase
     private readonly IWebHostEnvironment _environment;
     private readonly string _connectionString;
 
+    /// <summary>
+    /// Receives the database context, environment and the permission, content submission, folder sync, grader
+    /// access and other services it needs.
+    /// </summary>
     public AssessmentsController(
         FolderManagementDbContext context,
         TeacherPermissionService permissionService,
@@ -51,6 +59,9 @@ public class AssessmentsController : ControllerBase
             ?? throw new InvalidOperationException("Database connection string not found.");
     }
 
+    /// <summary>
+    /// GET offered-course/{id}/summary: counts and status of the section's assessments by type.
+    /// </summary>
     [HttpGet("offered-course/{offeredCourseId:int}/summary")]
     public async Task<ActionResult<AssessmentSummaryDto>> GetOfferedCourseSummary(
         int offeredCourseId,
@@ -260,6 +271,10 @@ public class AssessmentsController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// GET offered-course/{id}: list of the section's assessments of one type (default Assignment); makes sure the
+    /// default ones exist.
+    /// </summary>
     [HttpGet("offered-course/{offeredCourseId:int}")]
     public async Task<ActionResult<IEnumerable<AssessmentListItemDto>>> ListByOfferedCourse(
         int offeredCourseId,
@@ -396,6 +411,7 @@ public class AssessmentsController : ControllerBase
         return Ok(items);
     }
 
+    /// <summary>GET {id}: one assessment with its questions, CLO mappings and files.</summary>
     [HttpGet("{assessmentId:int}")]
     public async Task<ActionResult<AssessmentDetailDto>> GetAssessment(
         int assessmentId,
@@ -430,6 +446,10 @@ public class AssessmentsController : ControllerBase
         return Ok(MapDetail(assessment, designShares, hasLab));
     }
 
+    /// <summary>
+    /// POST {id}/questions: adds a question (marks within the total, CLO coverage within the approved CLO-
+    /// Task %).
+    /// </summary>
     [HttpPost("{assessmentId:int}/questions")]
     public async Task<ActionResult<AssessmentDetailDto>> AddQuestion(
         int assessmentId,
@@ -635,6 +655,7 @@ public class AssessmentsController : ControllerBase
         return await GetAssessment(assessmentId, dto.TeacherUserId);
     }
 
+    /// <summary>PUT {id}/questions/{qId}: edits a question with the same checks.</summary>
     [HttpPut("{assessmentId:int}/questions/{questionId:int}")]
     public async Task<ActionResult<AssessmentDetailDto>> UpdateQuestion(
         int assessmentId,
@@ -794,6 +815,10 @@ public class AssessmentsController : ControllerBase
         return await GetAssessment(assessmentId, dto.TeacherUserId);
     }
 
+    /// <summary>
+    /// POST {id}/files: uploads a file for the assessment (question paper, solution or best/average/worst
+    /// sample) into the course folder.
+    /// </summary>
     [HttpPost("{assessmentId:int}/files")]
     [Consumes("multipart/form-data")]
     public async Task<ActionResult<AssessmentFileUploadResultDto>> UploadAssessmentFile(
@@ -1037,6 +1062,9 @@ public class AssessmentsController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// POST {id}/parse-question-paper: reads questions and marks from the uploaded question paper.
+    /// </summary>
     [HttpPost("{assessmentId:int}/parse-question-paper")]
     public async Task<ActionResult<ParsedQuestionPaperDto>> ParseQuestionPaper(
         int assessmentId,
@@ -1131,6 +1159,10 @@ public class AssessmentsController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// GET offered-course/{id}/available-clos: approved CLOs (with their CLO-Task %) that questions of a type
+    /// can map to.
+    /// </summary>
     [HttpGet("offered-course/{offeredCourseId:int}/available-clos")]
     public async Task<ActionResult<IEnumerable<AssessmentAvailableCloDto>>> GetAvailableClos(
         int offeredCourseId,
@@ -1241,6 +1273,7 @@ public class AssessmentsController : ControllerBase
         return Ok(clos);
     }
 
+    /// <summary>PUT {id}/meta: updates title, total marks, due date and other details.</summary>
     [HttpPut("{assessmentId:int}/meta")]
     public async Task<ActionResult<AssessmentDetailDto>> UpdateAssessmentMeta(
         int assessmentId,
@@ -1365,6 +1398,9 @@ public class AssessmentsController : ControllerBase
         return await GetAssessment(assessmentId, dto.TeacherUserId);
     }
 
+    /// <summary>
+    /// POST {id}/reopen-setup: unlocks a completed assessment so it can be edited again.
+    /// </summary>
     [HttpPost("{assessmentId:int}/reopen-setup")]
     public async Task<ActionResult<AssessmentDetailDto>> ReopenAssessmentSetup(
         int assessmentId,
@@ -1409,6 +1445,10 @@ public class AssessmentsController : ControllerBase
         return await GetAssessment(assessmentId, dto.TeacherUserId);
     }
 
+    /// <summary>
+    /// POST {id}/complete-setup: checks title, total marks, due date and question marks are complete, then
+    /// marks setup as complete.
+    /// </summary>
     [HttpPost("{assessmentId:int}/complete-setup")]
     public async Task<ActionResult<AssessmentDetailDto>> CompleteAssessmentSetup(
         int assessmentId,
@@ -1624,6 +1664,9 @@ public class AssessmentsController : ControllerBase
         return await GetAssessment(assessmentId, dto.TeacherUserId);
     }
 
+    /// <summary>
+    /// POST: creates a new assessment (needs permission and approved CLO/mapping first).
+    /// </summary>
     [HttpPost]
     public async Task<ActionResult<AssessmentDetailDto>> CreateAssessment(CreateAssessmentDto dto)
     {
@@ -1860,6 +1903,9 @@ public class AssessmentsController : ControllerBase
             await _assessmentFolderSync.CourseHasLabAsync(dto.OfferedCourseId)));
     }
 
+    /// <summary>
+    /// Checks the selected CLOs are approved CLOs of this course (returns an error message or null).
+    /// </summary>
     private async Task<string?> ValidateApprovedClosAsync(
         OfferedCourseAssessmentContext context,
         IEnumerable<int> cloIds,
@@ -1919,6 +1965,7 @@ public class AssessmentsController : ControllerBase
         return null;
     }
 
+    /// <summary>Loads an assessment with its type, questions, CLO mappings and files.</summary>
     private async Task<Assessment?> LoadAssessmentDetailAsync(int assessmentId)
     {
         return await _context.Assessments
@@ -1932,6 +1979,7 @@ public class AssessmentsController : ControllerBase
             .FirstOrDefaultAsync(a => a.AssessmentId == assessmentId);
     }
 
+    /// <summary>Cleans the CLO mapping input (one entry per CLO, drops empty IDs); null when no coverage % was sent.</summary>
     private static List<AssessmentQuestionCloInputDto>? NormalizeCloMappings(
         List<AssessmentQuestionCloInputDto>? cloMappings,
         List<int>? cloIds)
@@ -1958,6 +2006,9 @@ public class AssessmentsController : ControllerBase
         return null;
     }
 
+    /// <summary>
+    /// Each CLO coverage % must be above 0 and at most 100 (returns an error message or null).
+    /// </summary>
     private static string? ValidateCloMappingPercentages(IEnumerable<AssessmentQuestionCloInputDto> mappings)
     {
         foreach (var mapping in mappings)
@@ -1971,6 +2022,7 @@ public class AssessmentsController : ControllerBase
         return null;
     }
 
+    /// <summary>The approved CLO-Task % of each CLO for one assessment type.</summary>
     private async Task<Dictionary<int, decimal>> GetDesignSharesByCloAsync(
         int programCourseId,
         int sessionId,
@@ -1988,6 +2040,10 @@ public class AssessmentsController : ControllerBase
             .ToDictionaryAsync(m => m.Cloid, m => m.Percentage ?? 0);
     }
 
+    /// <summary>
+    /// Makes sure a CLO's coverage across all questions of this assessment type does not go over 100% (error
+    /// message or null).
+    /// </summary>
     private async Task<string?> ValidateCloCoverageBudgetAsync(
         int offeredCourseId,
         int assessmentTypeId,
@@ -2038,6 +2094,10 @@ public class AssessmentsController : ControllerBase
         return null;
     }
 
+    /// <summary>
+    /// Checks question marks: above 0, total marks set, parent exists, and the sum does not exceed the total
+    /// (error message or null).
+    /// </summary>
     private static string? ValidateQuestionMarksBudget(
         Assessment assessment,
         int? parentQuestionId,
@@ -2112,6 +2172,9 @@ public class AssessmentsController : ControllerBase
         parent.Marks = children.Sum(c => c.Marks ?? 0);
     }
 
+    /// <summary>
+    /// Converts an assessment and its questions/files to the detail DTO sent to the screen.
+    /// </summary>
     private AssessmentDetailDto MapDetail(
         Assessment assessment,
         IReadOnlyDictionary<int, decimal>? designShares = null,
@@ -2277,6 +2340,7 @@ public class AssessmentsController : ControllerBase
         };
     }
 
+    /// <summary>Gets the course-folder directory of a template (creating the folder if needed).</summary>
     private async Task<(int DirectoryId, string DirectoryPath)> EnsureTemplateDirectoryAsync(
         int offeredCourseId,
         int teacherUserId,
@@ -2360,6 +2424,7 @@ public class AssessmentsController : ControllerBase
         return (directoryId, relativeDirectoryPath);
     }
 
+    /// <summary>Gets the course folder of the section (creating it if needed).</summary>
     private async Task<(int CourseFolderId, string RootFolderPath)> EnsureCourseFolderAsync(
         int offeredCourseId,
         int teacherUserId)
@@ -2435,6 +2500,7 @@ public class AssessmentsController : ControllerBase
         return (courseFolderId, relativeRootPath);
     }
 
+    /// <summary>File name prefix for a type: "Quiz", "Mid Exam", "Final Exam" or "Assignment".</summary>
     private static string GetFileCategoryPrefix(string assessmentTypeName)
     {
         return assessmentTypeName switch
@@ -2446,6 +2512,10 @@ public class AssessmentsController : ControllerBase
         };
     }
 
+    /// <summary>
+    /// Folder template and category for an uploaded file: g = question, h = solution, i = best/average/worst
+    /// sample.
+    /// </summary>
     private static (string TemplateCode, string FileCategory) ResolveFolderTarget(
         string typePrefix,
         string purpose)
@@ -2461,6 +2531,9 @@ public class AssessmentsController : ControllerBase
         };
     }
 
+    /// <summary>
+    /// Turns the file purpose text into a standard value (question, solution, best/average/worst sample).
+    /// </summary>
     private static string? NormalizeFilePurpose(string? filePurpose)
     {
         if (string.IsNullOrWhiteSpace(filePurpose))
@@ -2490,9 +2563,11 @@ public class AssessmentsController : ControllerBase
         };
     }
 
+    /// <summary>Turns a stored relative path into a full disk path.</summary>
     private string GetAbsolutePath(string relativePath)
         => FolderStoragePath.Resolve(_environment, relativePath);
 
+    /// <summary>Replaces characters not allowed in file names.</summary>
     private static string SanitizeFileName(string value)
     {
         foreach (var invalid in Path.GetInvalidFileNameChars())
@@ -2503,6 +2578,7 @@ public class AssessmentsController : ControllerBase
         return value.Trim();
     }
 
+    /// <summary>Keeps only letters and digits (for short names).</summary>
     private static string SanitizeCompactName(string value)
     {
         foreach (var invalid in Path.GetInvalidFileNameChars())
@@ -2513,6 +2589,7 @@ public class AssessmentsController : ControllerBase
         return new string(value.Where(char.IsLetterOrDigit).ToArray());
     }
 
+    /// <summary>Finds an assessment type by name.</summary>
     private async Task<AssessmentType?> GetAssessmentTypeAsync(string assessmentTypeName)
     {
         return await _context.AssessmentTypes
@@ -2602,6 +2679,10 @@ public class AssessmentsController : ControllerBase
         return Ok(schemes);
     }
 
+    /// <summary>
+    /// GET offered-course/{id}/load-sources/schemes/{sessionId}/items: assessments of an earlier scheme that
+    /// can be copied.
+    /// </summary>
     [HttpGet("offered-course/{offeredCourseId:int}/load-sources/schemes/{sourceSessionId:int}/items")]
     public async Task<ActionResult<AssessmentLoadSchemeDetailDto>> GetLoadSourceItems(
         int offeredCourseId,
@@ -2721,6 +2802,10 @@ public class AssessmentsController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// POST offered-course/{id}/load-sources/apply: copies the selected assessments from an earlier scheme
+    /// into this section.
+    /// </summary>
     [HttpPost("offered-course/{offeredCourseId:int}/load-sources/apply")]
     public async Task<ActionResult<ApplyAssessmentsFromSchemeResultDto>> ApplyAssessmentsFromScheme(
         int offeredCourseId,
@@ -3027,6 +3112,7 @@ public class AssessmentsController : ControllerBase
         return null;
     }
 
+    /// <summary>Loads the section's program, course, session and teacher (null if not found).</summary>
     private async Task<OfferedCourseAssessmentContext?> ResolveOfferedCourseContextAsync(int offeredCourseId)
     {
         var row = await (
@@ -3061,6 +3147,10 @@ public class AssessmentsController : ControllerBase
         };
     }
 
+    /// <summary>
+    /// True when the user can open this section: its teacher, an allowed grader, or someone with course
+    /// permissions.
+    /// </summary>
     private async Task<bool> CanAccessOfferedCourseAsync(
         OfferedCourseAssessmentContext context,
         int teacherUserId)
@@ -3102,6 +3192,10 @@ public class AssessmentsController : ControllerBase
             || flags.CanManageCloTaskMapping;
     }
 
+    /// <summary>
+    /// True when the user may create/edit assessments: graders never; the section teacher always; others need
+    /// the Mid/Final exam upload permission.
+    /// </summary>
     private async Task<bool> CanManageAssessmentsAsync(
         OfferedCourseAssessmentContext context,
         int teacherUserId,
@@ -3128,6 +3222,7 @@ public class AssessmentsController : ControllerBase
         };
     }
 
+    /// <summary>Basic info about an offered course used by this controller.</summary>
     private sealed class OfferedCourseAssessmentContext
     {
         public int OfferedCourseId { get; set; }

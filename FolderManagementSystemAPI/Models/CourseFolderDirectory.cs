@@ -3,6 +3,10 @@ using System.Collections.Generic;
 
 namespace WebApplication1.Models.TeacherScaffold;
 
+/// <summary>
+/// Database table CourseFolderDirectories: a sub-folder inside a course folder (built from the folder
+/// template).
+/// </summary>
 public partial class CourseFolderDirectory
 {
     public int DirectoryId { get; set; }

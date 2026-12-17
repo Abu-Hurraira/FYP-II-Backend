@@ -1,5 +1,6 @@
 ﻿namespace FolderManagementSystemAPI.DTOs
 {
+    /// <summary>Input: edit a PEO.</summary>
     public class UpdatePeoDto
     {
         public int ProgramId { get; set; }

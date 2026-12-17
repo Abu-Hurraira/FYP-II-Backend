@@ -3,6 +3,10 @@ using System.Collections.Generic;
 
 namespace WebApplication1.Models.TeacherScaffold;
 
+/// <summary>
+/// Database table CLOs: a Course Learning Outcome (CLO1, CLO2 ...) of a program course in a session, with its
+/// approval status.
+/// </summary>
 public partial class Clo
 {
     public int Cloid { get; set; }

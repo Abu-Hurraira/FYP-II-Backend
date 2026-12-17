@@ -3,6 +3,10 @@ using System.Collections.Generic;
 
 namespace WebApplication1.Models.TeacherScaffold;
 
+/// <summary>
+/// Database table AcademicProgramCourses: links a catalog Course to a Program. CLOs, weekly topics and
+/// mappings hang off this "program course".
+/// </summary>
 public partial class AcademicProgramCourse
 {
     public int ProgramCourseId { get; set; }

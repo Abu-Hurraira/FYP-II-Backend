@@ -3,6 +3,10 @@ using System.Collections.Generic;
 
 namespace WebApplication1.Models.TeacherScaffold;
 
+/// <summary>
+/// Database table FolderSubmissions: a teacher's submission of a course folder to the HOD and its review
+/// status.
+/// </summary>
 public partial class FolderSubmission
 {
     public int SubmissionId { get; set; }

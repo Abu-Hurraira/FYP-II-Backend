@@ -1,3 +1,4 @@
+/// <summary>An offered course with its section, course, program and teacher details.</summary>
 public class OfferedCourseDto
 {
     public int OfferedCourseId { get; set; }

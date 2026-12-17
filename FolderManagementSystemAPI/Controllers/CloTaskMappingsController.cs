@@ -1,3 +1,5 @@
+// API for CLO-Task mapping: the CLO x task matrix (Assignment, Quiz, Mid, Final + custom tasks), add/remove task
+// columns and save cell percentages.
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using FolderManagementSystemAPI.Services;
@@ -7,6 +9,7 @@ using WebApplication1.Models.TeacherScaffold;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/CloTaskMappings/program-course/{id}.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class CloTaskMappingsController : ControllerBase
@@ -18,6 +21,9 @@ public class CloTaskMappingsController : ControllerBase
     private readonly SessionScopeService _sessionScopeService;
     private readonly ContentSubmissionService _contentSubmissionService;
 
+    /// <summary>
+    /// Receives the database context and the permission, session and content submission services.
+    /// </summary>
     public CloTaskMappingsController(
         FolderManagementDbContext context,
         TeacherPermissionService permissionService,
@@ -30,6 +36,9 @@ public class CloTaskMappingsController : ControllerBase
         _contentSubmissionService = contentSubmissionService;
     }
 
+    /// <summary>
+    /// GET program-course/{id}/matrix: the CLO x Task matrix with percentages and each CLO's remaining %.
+    /// </summary>
     [HttpGet("program-course/{programCourseId:int}/matrix")]
     public async Task<ActionResult<CloTaskMatrixDto>> GetProgramCourseMatrix(
         int programCourseId,
@@ -141,6 +150,7 @@ public class CloTaskMappingsController : ControllerBase
         });
     }
 
+    /// <summary>POST program-course/{id}/tasks: adds a custom task column to the matrix.</summary>
     [HttpPost("program-course/{programCourseId:int}/tasks")]
     public async Task<ActionResult<CloTaskMatrixDto>> AddTaskType(
         int programCourseId,
@@ -257,6 +267,7 @@ public class CloTaskMappingsController : ControllerBase
             dto.OfferedCourseId);
     }
 
+    /// <summary>DELETE program-course/{id}/tasks/{typeId}: removes a custom task column.</summary>
     [HttpDelete("program-course/{programCourseId:int}/tasks/{assessmentTypeId:int}")]
     public async Task<ActionResult<CloTaskMatrixDto>> RemoveTaskType(
         int programCourseId,
@@ -355,6 +366,10 @@ public class CloTaskMappingsController : ControllerBase
             dto.OfferedCourseId);
     }
 
+    /// <summary>
+    /// PUT program-course/{id}/cell: saves one CLO-Task percentage (needs permission; content must be
+    /// editable).
+    /// </summary>
     [HttpPut("program-course/{programCourseId:int}/cell")]
     public async Task<ActionResult<CloTaskMatrixDto>> SaveSingleCell(
         int programCourseId,
@@ -489,6 +504,9 @@ public class CloTaskMappingsController : ControllerBase
             dto.OfferedCourseId);
     }
 
+    /// <summary>
+    /// Task columns for the matrix: the built-in types plus custom types added for this course/session.
+    /// </summary>
     private async Task<List<ResolvedTaskType>> ResolveTaskTypesAsync(int programCourseId, int sessionId)
     {
         var builtIn = await _context.AssessmentTypes
@@ -543,16 +561,19 @@ public class CloTaskMappingsController : ControllerBase
         return result;
     }
 
+    /// <summary>Column label for a task (its name, or "Task-n").</summary>
     private static string BuildTaskColumnLabel(string typeName, int index)
     {
         return string.IsNullOrWhiteSpace(typeName) ? $"Task-{index + 1}" : typeName;
     }
 
+    /// <summary>Row label for a CLO (its code, or "CLO-n").</summary>
     private static string BuildCloRowLabel(string cloCode, int index)
     {
         return string.IsNullOrWhiteSpace(cloCode) ? $"CLO-{index + 1}" : cloCode;
     }
 
+    /// <summary>For each CLO: percentage used across tasks and how much of 100% remains.</summary>
     private static List<CloRowCapacityDto> BuildCloRowCapacities(
         List<CloTaskMatrixRowDto> clos,
         List<CourseAssessmentTypeClomapping> mappings)
@@ -572,6 +593,7 @@ public class CloTaskMappingsController : ControllerBase
         }).ToList();
     }
 
+    /// <summary>One task column (ID, name, built-in or custom).</summary>
     private sealed class ResolvedTaskType
     {
         public int AssessmentTypeId { get; set; }

@@ -6,16 +6,22 @@ using WebApplication1.Models.TeacherScaffold;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Grader rules: which tasks a grader may do on which course, the teacher's "My Graders" page data, and task
+/// progress.
+/// </summary>
 public class GraderAccessService
 {
     private static int _tableReady;
     private readonly FolderManagementDbContext _context;
 
+    /// <summary>Keeps the database context.</summary>
     public GraderAccessService(FolderManagementDbContext context)
     {
         _context = context;
     }
 
+    /// <summary>The logged-in user's id from the JWT token, or null.</summary>
     public static int? GetUserId(ClaimsPrincipal? user)
     {
         if (user == null)
@@ -29,6 +35,7 @@ public class GraderAccessService
         return int.TryParse(raw, out var id) && id > 0 ? id : null;
     }
 
+    /// <summary>True when the logged-in user's role is Grader.</summary>
     public static bool IsGrader(ClaimsPrincipal? user)
     {
         if (user == null)
@@ -42,6 +49,10 @@ public class GraderAccessService
         return role.Equals("Grader", StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// Creates the GraderCourseTasks table (and its TaskTitle column) if the database does not have it yet.
+    /// Runs once per app start.
+    /// </summary>
     public async Task EnsureTableAsync()
     {
         if (Interlocked.CompareExchange(ref _tableReady, 1, 0) != 0)
@@ -74,6 +85,7 @@ public class GraderAccessService
             """);
     }
 
+    /// <summary>True when the grader is allocated to that teacher.</summary>
     public async Task<bool> CanActAsTeacherAsync(int graderUserId, int teacherUserId)
     {
         if (graderUserId <= 0 || teacherUserId <= 0)
@@ -86,6 +98,7 @@ public class GraderAccessService
             .AnyAsync(g => g.GraderUserId == graderUserId && g.TeacherUserId == teacherUserId);
     }
 
+    /// <summary>True when the grader has been given this task on this offered course.</summary>
     public async Task<bool> CanAccessAsync(int graderUserId, int offeredCourseId, string taskCode)
     {
         await EnsureTableAsync();
@@ -108,6 +121,7 @@ public class GraderAccessService
             select task.GraderCourseTaskId).AnyAsync();
     }
 
+    /// <summary>The marks task code that matches an assessment's type (e.g. Quiz -> QuizMarks).</summary>
     public async Task<string?> MarksTaskCodeForAssessmentAsync(int assessmentId)
     {
         var typeName = await _context.Assessments
@@ -126,6 +140,10 @@ public class GraderAccessService
         };
     }
 
+    /// <summary>
+    /// For graders: whether they have this task on this course. Non-graders always pass (their own rules
+    /// apply elsewhere).
+    /// </summary>
     public async Task<bool> CanAccessAsync(ClaimsPrincipal user, int offeredCourseId, string taskCode)
     {
         if (!IsGrader(user))
@@ -137,6 +155,10 @@ public class GraderAccessService
         return graderId.HasValue && await CanAccessAsync(graderId.Value, offeredCourseId, taskCode);
     }
 
+    /// <summary>
+    /// Throws "This task is not assigned to you for this course." when a grader lacks the task; does nothing
+    /// for other users.
+    /// </summary>
     public async Task DenyIfGraderLacksTaskAsync(ClaimsPrincipal user, int offeredCourseId, string taskCode)
     {
         if (!IsGrader(user))
@@ -150,6 +172,7 @@ public class GraderAccessService
         }
     }
 
+    /// <summary>The list of built-in grader tasks with labels.</summary>
     public static List<GraderTaskCatalogItemDto> Catalog() =>
         GraderTaskCodes.All
             .Select(code => new GraderTaskCatalogItemDto
@@ -159,6 +182,9 @@ public class GraderAccessService
             })
             .ToList();
 
+    /// <summary>
+    /// Courses and tasks assigned to the logged-in grader (with their teacher), for the grader home screen.
+    /// </summary>
     public async Task<List<GraderAssignedCourseDto>> GetMineAsync(int graderUserId)
     {
         await EnsureTableAsync();
@@ -217,6 +243,10 @@ public class GraderAccessService
             .ToList();
     }
 
+    /// <summary>
+    /// The teacher's "My Graders" page: each allocated grader with all the teacher's courses and the tasks
+    /// given on each.
+    /// </summary>
     public async Task<TeacherGraderTasksPageDto> GetTeacherPageAsync(int teacherUserId, int? programId = null)
     {
         await EnsureTableAsync();
@@ -291,6 +321,10 @@ public class GraderAccessService
         return page;
     }
 
+    /// <summary>
+    /// Saves the task list of one grader on one course (built-in and custom tasks); only the grader's own
+    /// teacher may do this.
+    /// </summary>
     public async Task SaveAsync(int teacherUserId, SaveGraderTasksDto dto)
     {
         await EnsureTableAsync();
@@ -393,6 +427,7 @@ public class GraderAccessService
         await _context.SaveChangesAsync();
     }
 
+    /// <summary>Makes a unique code for a custom task from its title (letters and digits only).</summary>
     private static string CustomTaskCode(string title, HashSet<string> used)
     {
         var slug = new string(title.Where(char.IsLetterOrDigit).ToArray());
@@ -417,6 +452,9 @@ public class GraderAccessService
         return code.Length > 50 ? code[..50] : code;
     }
 
+    /// <summary>
+    /// Progress of each task on a course (assigned tasks, plus unassigned built-in ones when asked).
+    /// </summary>
     private async Task<List<GraderTaskProgressDto>> BuildProgressAsync(
         int offeredCourseId,
         IReadOnlyList<(string TaskCode, string? TaskTitle)> assigned,
@@ -463,6 +501,9 @@ public class GraderAccessService
         return list;
     }
 
+    /// <summary>
+    /// Done/total counts and text for one task on a course (e.g. attendance dates marked, marks entered).
+    /// </summary>
     private async Task<(int Done, int Total, string Text)> ComputeProgressAsync(
         int offeredCourseId,
         string taskCode)

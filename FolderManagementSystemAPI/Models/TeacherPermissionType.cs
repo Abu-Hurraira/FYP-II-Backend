@@ -3,6 +3,10 @@ using System.Collections.Generic;
 
 namespace WebApplication1.Models.TeacherScaffold;
 
+/// <summary>
+/// Database table TeacherPermissionTypes: the list of teacher permissions (Manage CLOs, upload weekly
+/// content, mappings ...).
+/// </summary>
 public partial class TeacherPermissionType
 {
     public int PermissionTypeId { get; set; }

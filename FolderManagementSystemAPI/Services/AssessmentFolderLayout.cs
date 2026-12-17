@@ -17,11 +17,18 @@ public static class AssessmentFolderLayout
         Quizes
     ];
 
+    /// <summary>
+    /// True for the course folder template sections that hold assessments (codes g, h, i).
+    /// </summary>
     public static bool IsAssessmentTemplate(string? templateCode) =>
         string.Equals(templateCode, "g", StringComparison.OrdinalIgnoreCase)
         || string.Equals(templateCode, "h", StringComparison.OrdinalIgnoreCase)
         || string.Equals(templateCode, "i", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Maps an assessment type or file category to its folder bucket name (e.g. Quiz, Assignment, Mid,
+    /// Final).
+    /// </summary>
     public static string ResolveBucket(string? assessmentTypeOrCategory)
     {
         var value = (assessmentTypeOrCategory ?? string.Empty).Trim();
@@ -45,6 +52,9 @@ public static class AssessmentFolderLayout
         return ProjectsAndAssignment;
     }
 
+    /// <summary>
+    /// The file categories that belong to one bucket inside an assessment folder section.
+    /// </summary>
     public static IReadOnlyList<string> CategoriesForBucket(
         string templateCode,
         string bucketName,

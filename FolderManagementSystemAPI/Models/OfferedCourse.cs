@@ -6,6 +6,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>
+/// Database table OfferedCourses: a course taught to one section by one teacher in a session (a "class").
+/// </summary>
 public partial class OfferedCourse
 {
     [Key]

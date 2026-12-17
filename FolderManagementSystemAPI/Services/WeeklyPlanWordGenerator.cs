@@ -5,12 +5,18 @@ using System.Text.RegularExpressions;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Builds the Weekly Plan Word document of a course: a table of weeks with lecture topics and lab work.
+/// </summary>
 public static class WeeklyPlanWordGenerator
 {
+    /// <summary>One bullet line in the plan (outline level, text, bold).</summary>
     public sealed record OutlineLine(int Level, string Text, bool Bold);
 
+    /// <summary>One week row: week number, lecture lines and lab lines.</summary>
     public sealed record WeekRow(string WeekNo, IReadOnlyList<OutlineLine> Lectures, IReadOnlyList<OutlineLine> Lab);
 
+    /// <summary>Returns the .docx bytes of the weekly plan.</summary>
     public static byte[] Generate(
         string courseTitle,
         string courseCode,
@@ -30,9 +36,11 @@ public static class WeeklyPlanWordGenerator
         return stream.ToArray();
     }
 
+    /// <summary>True when a topic title starts with "Lab" (shown in the lab column).</summary>
     public static bool IsLabTitle(string? title) =>
         Regex.IsMatch((title ?? string.Empty).Trim(), @"^lab(\b|:|-)", RegexOptions.IgnoreCase);
 
+    /// <summary>Writes one XML part into the .docx zip package.</summary>
     private static void WriteEntry(ZipArchive zip, string name, string xml)
     {
         var entry = zip.CreateEntry(name, CompressionLevel.Optimal);
@@ -40,6 +48,7 @@ public static class WeeklyPlanWordGenerator
         writer.Write(xml);
     }
 
+    /// <summary>Builds the main document XML (title, course details, week table).</summary>
     private static string BuildDocumentXml(
         string courseTitle,
         string courseCode,
@@ -89,6 +98,7 @@ public static class WeeklyPlanWordGenerator
         return sb.ToString();
     }
 
+    /// <summary>XML that opens a full-width bordered table.</summary>
     private static string StartTable() =>
         """
         <w:tbl>
@@ -105,6 +115,7 @@ public static class WeeklyPlanWordGenerator
           </w:tblPr>
         """;
 
+    /// <summary>XML of a grey header cell.</summary>
     private static string HeaderCell(string text, int width) =>
         $"""
         <w:tc>
@@ -123,6 +134,7 @@ public static class WeeklyPlanWordGenerator
         </w:tc>
         """;
 
+    /// <summary>XML of a plain table cell.</summary>
     private static string Cell(string text, int width, bool bold, string align, string vAlign) =>
         $"""
         <w:tc>
@@ -140,6 +152,7 @@ public static class WeeklyPlanWordGenerator
         </w:tc>
         """;
 
+    /// <summary>XML of a table cell holding bullet lines.</summary>
     private static string BulletCell(IReadOnlyList<OutlineLine> lines, int width)
     {
         var sb = new StringBuilder();
@@ -180,6 +193,7 @@ public static class WeeklyPlanWordGenerator
         return sb.ToString();
     }
 
+    /// <summary>XML of one formatted paragraph.</summary>
     private static string Paragraph(
         string text,
         bool bold,

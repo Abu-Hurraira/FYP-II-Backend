@@ -4,6 +4,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>
+/// Database table GraderCourseTasks: one task (e.g. quiz marks) a teacher allowed a grader to do on one
+/// offered course.
+/// </summary>
 [Index(nameof(GraderAllocationId), nameof(OfferedCourseId), nameof(TaskCode), IsUnique = true)]
 public class GraderCourseTask
 {

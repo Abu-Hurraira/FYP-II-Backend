@@ -5,11 +5,18 @@ using WebApplication1.Models.TeacherScaffold;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Builds the FCAR (Faculty Course Assessment Report) data of an offered course and saves the teacher's
+/// written parts.
+/// </summary>
 public class FcarReportService
 {
     private readonly FolderManagementDbContext _context;
     private readonly CourseResultService _courseResultService;
 
+    /// <summary>
+    /// Keeps the database context and the course result service (grades are taken from generated results).
+    /// </summary>
     public FcarReportService(
         FolderManagementDbContext context,
         CourseResultService courseResultService)
@@ -18,6 +25,10 @@ public class FcarReportService
         _courseResultService = courseResultService;
     }
 
+    /// <summary>
+    /// Collects everything for the FCAR report: course details, PLOs, CLO-PLO table, grade distribution, CLO
+    /// assessment items, PLO EPAN and the saved teacher text.
+    /// </summary>
     public async Task<FcarReportDto> GetFcarReportAsync(int offeredCourseId, int requestingUserId)
     {
         var oc = await (
@@ -346,6 +357,9 @@ public class FcarReportService
         };
     }
 
+    /// <summary>
+    /// Validates and saves the teacher's written FCAR sections, then returns the refreshed report.
+    /// </summary>
     public async Task<FcarReportDto> SaveInputAsync(
         int offeredCourseId,
         SaveFcarReportInputDto dto)
@@ -381,6 +395,7 @@ public class FcarReportService
         return await GetFcarReportAsync(offeredCourseId, dto.TeacherUserId);
     }
 
+    /// <summary>Trims text, or returns null when it is empty.</summary>
     private static string? NormalizeOptional(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

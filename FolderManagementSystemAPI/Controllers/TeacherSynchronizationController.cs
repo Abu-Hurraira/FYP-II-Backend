@@ -1,4 +1,5 @@
-﻿using FolderManagementSystemAPI.DTOs;
+﻿// API that compares a teacher's course section with the other sections of the same course (sync / gap view).
+using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using FolderManagementSystemAPI.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -10,6 +11,9 @@ namespace FolderManagementSystemAPI.Controllers;
 [Route("api/[controller]")]
 [ApiController]
 
+/// <summary>
+/// Endpoint api/TeacherSynchronization/offered-course/{id}: synchronization data for one offered course.
+/// </summary>
 public class TeacherSynchronizationController : ControllerBase
 {
     // Initializes database context and retrieves connection string for raw SQL operations

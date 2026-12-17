@@ -5,6 +5,10 @@ using WebApplication1.Models.TeacherScaffold;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Decides what a teacher may do on a course (manage CLOs, upload weekly content, mid/final papers, CLO-PLO
+/// and CLO-Task mapping). By default the section A teacher owns these; the HOD can change it.
+/// </summary>
 public class TeacherPermissionService
 {
     private static Dictionary<string, int>? _permissionTypeIdCache;
@@ -13,11 +17,16 @@ public class TeacherPermissionService
 
     private readonly FolderManagementDbContext _context;
 
+    /// <summary>Keeps the database context.</summary>
     public TeacherPermissionService(FolderManagementDbContext context)
     {
         _context = context;
     }
 
+    /// <summary>
+    /// Adds any missing permission types to the TeacherPermissionTypes table and copies old bundled
+    /// permissions to the new split ones.
+    /// </summary>
     public async Task EnsurePermissionTypesAsync()
     {
         var existing = await _context.TeacherPermissionTypes
@@ -50,6 +59,10 @@ public class TeacherPermissionService
         await MigrateLegacyPermissionsAsync();
     }
 
+    /// <summary>
+    /// One-time copy of old permissions: CLO-PLO and CLO-Task mapping used to be part of "Manage CLOs", so
+    /// teachers who had it get the new ones too.
+    /// </summary>
     private async Task MigrateLegacyPermissionsAsync()
     {
         if (Interlocked.CompareExchange(ref _legacyMigrationDone, 1, 0) != 0)
@@ -154,6 +167,7 @@ public class TeacherPermissionService
         _permissionTypeIdCache = null;
     }
 
+    /// <summary>Adds any missing permission types to the table (without the legacy copy).</summary>
     private async Task EnsurePermissionTypesExistOnlyAsync()
     {
         var existing = await _context.TeacherPermissionTypes
@@ -179,6 +193,7 @@ public class TeacherPermissionService
         }
     }
 
+    /// <summary>Permission type name -> id map, cached in memory after the first read.</summary>
     private async Task<Dictionary<string, int>> GetPermissionTypeMapAsync()
     {
         if (_permissionTypeIdCache != null &&
@@ -212,6 +227,9 @@ public class TeacherPermissionService
         }
     }
 
+    /// <summary>
+    /// Returns the program course id for (program, course), creating the link when it does not exist.
+    /// </summary>
     public async Task<int> EnsureProgramCourseAsync(int programId, int courseId)
     {
         var existingId = await _context.AcademicProgramCourses
@@ -236,6 +254,7 @@ public class TeacherPermissionService
         return row.ProgramCourseId;
     }
 
+    /// <summary>Makes sure default permissions exist for the course of this offered course.</summary>
     public async Task EnsureDefaultsForOfferedCourseAsync(int offeredCourseId)
     {
         var context = await GetOfferedCourseContextAsync(offeredCourseId);
@@ -328,6 +347,7 @@ public class TeacherPermissionService
         }
     }
 
+    /// <summary>The permissions one teacher has on one program course.</summary>
     public async Task<TeacherPermissionFlagsDto> GetTeacherFlagsAsync(
         int teacherUserId,
         int programCourseId)
@@ -362,6 +382,7 @@ public class TeacherPermissionService
         return BuildFlags(permissions, typeMap);
     }
 
+    /// <summary>True when the teacher has the named permission on the program course.</summary>
     public async Task<bool> HasPermissionAsync(
         int teacherUserId,
         int programCourseId,
@@ -383,6 +404,10 @@ public class TeacherPermissionService
         };
     }
 
+    /// <summary>
+    /// Permissions of a teacher on one section: decided by the HOD's upload allocation for that section; when
+    /// no allocations exist anywhere, only the section A teacher gets the course permissions.
+    /// </summary>
     public async Task<TeacherPermissionFlagsDto> GetTeacherFlagsForOfferedCourseAsync(
         int teacherUserId,
         int offeredCourseId)
@@ -441,6 +466,7 @@ public class TeacherPermissionService
             : HasPermissionAsync(teacherUserId, programCourseId, permissionType);
     }
 
+    /// <summary>True when the teacher has the named permission on that section.</summary>
     public async Task<bool> HasPermissionForOfferedCourseAsync(
         int teacherUserId,
         int offeredCourseId,
@@ -462,6 +488,9 @@ public class TeacherPermissionService
         };
     }
 
+    /// <summary>
+    /// True when an HOD upload allocation allows the named permission (e.g. Mid allows mid exam questions).
+    /// </summary>
     public static bool AllocationAllows(HodUploadAllocation allocation, string permissionType)
     {
         return permissionType switch
@@ -478,6 +507,9 @@ public class TeacherPermissionService
         };
     }
 
+    /// <summary>
+    /// When a program course has no permission rows yet, gives all permissions to its section A teacher.
+    /// </summary>
     public async Task InitializeDefaultsIfMissingAsync(int programCourseId)
     {
         var typeMap = await GetPermissionTypeMapAsync();
@@ -547,6 +579,7 @@ public class TeacherPermissionService
         }
     }
 
+    /// <summary>The teacher of the newest section A offering of a program course, or null.</summary>
     private async Task<int?> FindSectionATeacherUserIdAsync(int programCourseId)
     {
         var programCourse = await _context.AcademicProgramCourses
@@ -576,6 +609,10 @@ public class TeacherPermissionService
             ?.TeacherUserId;
     }
 
+    /// <summary>
+    /// Permission screen data for one course: every program offering it, with each teacher/section and their
+    /// permissions.
+    /// </summary>
     public async Task<List<HodTeacherPermissionGroupDto>> GetPermissionGroupsForCourseAsync(int courseId)
     {
         var typeMap = await GetPermissionTypeMapAsync();
@@ -652,6 +689,9 @@ public class TeacherPermissionService
         return groups;
     }
 
+    /// <summary>
+    /// Same as above for many courses at once (for the HOD dashboard), using few queries.
+    /// </summary>
     public async Task<Dictionary<int, List<HodTeacherPermissionGroupDto>>> BuildPermissionGroupsBulkAsync(
         List<OfferedCourse> activeOfferings,
         Dictionary<(int ProgramId, int CourseId), int> programCourseIdMap)
@@ -722,6 +762,9 @@ public class TeacherPermissionService
         return result;
     }
 
+    /// <summary>
+    /// Returns program course ids for many (program, course) pairs, creating missing links.
+    /// </summary>
     private async Task<Dictionary<(int ProgramId, int CourseId), int>> EnsureProgramCoursesBulkAsync(
         List<(int ProgramId, int CourseId)> keys)
     {
@@ -768,6 +811,7 @@ public class TeacherPermissionService
         return result;
     }
 
+    /// <summary>Builds one teacher/section row of the HOD permission screen.</summary>
     private static HodTeacherPermissionRowDto BuildTeacherRow(
         IGrouping<int, OfferedCourse> group,
         List<TeacherPermission> rows,
@@ -804,6 +848,10 @@ public class TeacherPermissionService
         };
     }
 
+    /// <summary>
+    /// When a permission type has no rows yet, shows the section A teacher as having it (matches the
+    /// defaults).
+    /// </summary>
     private static void ApplyVirtualSectionADefaults(
         TeacherPermissionFlagsDto flags,
         Dictionary<string, int> typeMap,
@@ -936,6 +984,10 @@ public class TeacherPermissionService
         await _context.SaveChangesAsync();
     }
 
+    /// <summary>
+    /// HOD turns a permission on or off for a teacher. With exclusive=true granting it removes it from the
+    /// other teachers (one owner per course).
+    /// </summary>
     public async Task<UpdateTeacherPermissionResultDto> SetPermissionAsync(
         int programId,
         int courseId,
@@ -1063,6 +1115,10 @@ public class TeacherPermissionService
         };
     }
 
+    /// <summary>
+    /// True when the teacher may upload into a folder template section (b = CLO docs, c = weekly content, g =
+    /// exam papers; others always).
+    /// </summary>
     public bool CanUploadFolderTemplate(string templateCode, TeacherPermissionFlagsDto flags)
     {
         return templateCode switch
@@ -1074,6 +1130,10 @@ public class TeacherPermissionService
         };
     }
 
+    /// <summary>
+    /// True when the teacher may upload a file of this category (e.g. mid/final exam questions need those
+    /// permissions).
+    /// </summary>
     public bool CanUploadFileCategory(string fileCategory, TeacherPermissionFlagsDto flags)
     {
         if (fileCategory is "Mid Exam Question")
@@ -1099,6 +1159,7 @@ public class TeacherPermissionService
         return true;
     }
 
+    /// <summary>Program course, program, course, teacher and section name of an offered course.</summary>
     private async Task<OfferedCoursePermissionContext?> GetOfferedCourseContextAsync(int offeredCourseId)
     {
         var offeredCourse = await _context.OfferedCourses
@@ -1125,6 +1186,7 @@ public class TeacherPermissionService
         };
     }
 
+    /// <summary>Turns permission rows into the yes/no flags object.</summary>
     private static TeacherPermissionFlagsDto BuildFlags(
         List<TeacherPermission> permissions,
         Dictionary<string, int> typeMap)
@@ -1143,6 +1205,7 @@ public class TeacherPermissionService
         };
     }
 
+    /// <summary>True when the rows contain an allowed entry for the named permission type.</summary>
     private static bool HasAllowed(
         List<TeacherPermission> permissions,
         Dictionary<string, int> typeMap,
@@ -1156,9 +1219,13 @@ public class TeacherPermissionService
         return permissions.Any(x => x.PermissionTypeId == typeId && x.IsAllowed);
     }
 
+    /// <summary>True when the section is section A.</summary>
     public static bool IsSectionA(string? sectionName) =>
         SectionNameFormatter.IsSectionA(sectionName);
 
+    /// <summary>
+    /// Program course and teacher details of an offered course, used for permission checks.
+    /// </summary>
     private sealed class OfferedCoursePermissionContext
     {
         public int ProgramCourseId { get; set; }

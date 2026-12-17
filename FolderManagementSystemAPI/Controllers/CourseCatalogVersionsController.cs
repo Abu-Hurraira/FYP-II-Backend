@@ -1,20 +1,25 @@
+// API for saved versions of the course catalog (schemes of study): list, view, apply a version or copy courses
+// from a scheme.
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Services;
 using Microsoft.AspNetCore.Mvc;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/CourseCatalogVersions.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class CourseCatalogVersionsController : ControllerBase
 {
     private readonly CourseCatalogVersionService _service;
 
+    /// <summary>Receives the course catalog version service.</summary>
     public CourseCatalogVersionsController(CourseCatalogVersionService service)
     {
         _service = service;
     }
 
+    /// <summary>GET: lists all saved course catalog versions.</summary>
     [HttpGet]
     public async Task<ActionResult<List<CourseCatalogVersionListItemDto>>> List()
     {
@@ -50,6 +55,9 @@ public class CourseCatalogVersionsController : ControllerBase
         return Ok(detail);
     }
 
+    /// <summary>
+    /// POST load-sources/apply: copies the selected courses from a scheme of study into the target program.
+    /// </summary>
     [HttpPost("load-sources/apply")]
     public async Task<ActionResult<ApplyCourseCatalogVersionResultDto>> ApplyFromScheme(
         [FromBody] ApplyCoursesFromSchemeDto dto)
@@ -63,6 +71,7 @@ public class CourseCatalogVersionsController : ControllerBase
         return Ok(result);
     }
 
+    /// <summary>GET {id}: details (courses) of one catalog version.</summary>
     [HttpGet("{catalogVersionId:int}")]
     public async Task<ActionResult<CourseCatalogVersionDetailDto>> GetDetail(
         int catalogVersionId,
@@ -77,6 +86,7 @@ public class CourseCatalogVersionsController : ControllerBase
         return Ok(detail);
     }
 
+    /// <summary>POST {id}/apply: applies this catalog version to a program.</summary>
     [HttpPost("{catalogVersionId:int}/apply")]
     public async Task<ActionResult<ApplyCourseCatalogVersionResultDto>> Apply(
         int catalogVersionId,

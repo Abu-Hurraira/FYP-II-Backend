@@ -6,6 +6,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>
+/// Database table Courses: a catalog course with code, title and class/lab credit hours.
+/// </summary>
 public partial class Course
 {
     [Key]

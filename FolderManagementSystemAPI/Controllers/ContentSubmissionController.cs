@@ -1,3 +1,4 @@
+// API for teachers to see the review status of their course content and submit it to the HOD.
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using FolderManagementSystemAPI.Services;
@@ -6,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/ContentSubmission.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class ContentSubmissionController : ControllerBase
@@ -14,6 +16,7 @@ public class ContentSubmissionController : ControllerBase
     private readonly FolderManagementDbContext _context;
     private readonly NotificationService _notificationService;
 
+    /// <summary>Receives the content submission and notification services.</summary>
     public ContentSubmissionController(
         ContentSubmissionService contentSubmissionService,
         FolderManagementDbContext context,
@@ -24,6 +27,10 @@ public class ContentSubmissionController : ControllerBase
         _notificationService = notificationService;
     }
 
+    /// <summary>
+    /// GET program-course/{id}/status: review status of each content type (CLOs, weekly content, mappings,
+    /// papers).
+    /// </summary>
     [HttpGet("program-course/{programCourseId:int}/status")]
     public async Task<ActionResult<IEnumerable<ContentTypeStatusDto>>> GetContentStatuses(
         int programCourseId,
@@ -47,6 +54,9 @@ public class ContentSubmissionController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// POST program-course/{id}/submit: sends one content type for HOD review and notifies the HODs.
+    /// </summary>
     [HttpPost("program-course/{programCourseId:int}/submit")]
     public async Task<ActionResult<SubmitContentResultDto>> SubmitForReview(
         int programCourseId,

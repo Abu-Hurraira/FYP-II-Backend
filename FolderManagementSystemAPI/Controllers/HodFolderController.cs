@@ -1,3 +1,5 @@
+// API for the HOD to review submitted course folders: view files, approve, reject (back to teacher with
+// feedback) or unlock.
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using FolderManagementSystemAPI.Services;
@@ -7,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/HodFolder/submitted/{offeredCourseId}.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class HodFolderController : ControllerBase
@@ -16,6 +19,7 @@ public class HodFolderController : ControllerBase
     private readonly NotificationService _notificationService;
     private readonly string _connectionString;
 
+    /// <summary>Receives the database context, environment and notification service.</summary>
     public HodFolderController(
         FolderManagementDbContext context,
         IWebHostEnvironment environment,
@@ -28,6 +32,7 @@ public class HodFolderController : ControllerBase
             ?? throw new InvalidOperationException("Database connection string not found.");
     }
 
+    /// <summary>GET submitted/{id}: overview of a submitted folder (sections and progress).</summary>
     [HttpGet("submitted/{offeredCourseId:int}")]
     public async Task<ActionResult<CourseFolderOverviewDto>> GetSubmittedFolderOverview(int offeredCourseId)
     {
@@ -74,6 +79,9 @@ public class HodFolderController : ControllerBase
         return Ok(dto);
     }
 
+    /// <summary>
+    /// GET submitted/{id}/folders/{dirId}/files: files inside one section of the submitted folder.
+    /// </summary>
     [HttpGet("submitted/{offeredCourseId:int}/folders/{directoryId:int}/files")]
     public async Task<ActionResult<CourseFolderContentsDto>> GetSubmittedFolderFiles(
         int offeredCourseId,
@@ -96,6 +104,7 @@ public class HodFolderController : ControllerBase
         return Ok(await GetFolderContentsAsync(directoryId));
     }
 
+    /// <summary>POST submitted/{id}/approve: approves the folder and notifies the teacher.</summary>
     [HttpPost("submitted/{offeredCourseId:int}/approve")]
     public async Task<ActionResult<ReviewFolderResultDto>> ApproveFolder(
         int offeredCourseId,
@@ -144,6 +153,10 @@ public class HodFolderController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// POST submitted/{id}/reject: moves the folder back to the teacher, saves the feedback as an issue and
+    /// notifies the teacher.
+    /// </summary>
     [HttpPost("submitted/{offeredCourseId:int}/reject")]
     public async Task<ActionResult<ReviewFolderResultDto>> RejectFolder(
         int offeredCourseId,
@@ -202,6 +215,9 @@ public class HodFolderController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// POST submitted/{id}/unlock: moves the folder back to the teacher so they can edit and resubmit.
+    /// </summary>
     [HttpPost("submitted/{offeredCourseId:int}/unlock")]
     public async Task<ActionResult<ReviewFolderResultDto>> UnlockFolder(
         int offeredCourseId,
@@ -248,6 +264,7 @@ public class HodFolderController : ControllerBase
         });
     }
 
+    /// <summary>Sends the teacher a notification about the folder review.</summary>
     private async Task NotifyTeacherFolderReviewAsync(int offeredCourseId, string title, string message)
     {
         var teacherUserId = await _context.OfferedCourses
@@ -268,6 +285,9 @@ public class HodFolderController : ControllerBase
             offeredCourseId);
     }
 
+    /// <summary>
+    /// Checks a HOD user ID was given and that user is a HOD (returns an error result otherwise).
+    /// </summary>
     private async Task<ActionResult?> EnsureHodAsync(int hodUserId)
     {
         if (hodUserId <= 0)
@@ -293,6 +313,9 @@ public class HodFolderController : ControllerBase
         return null;
     }
 
+    /// <summary>
+    /// Moves the folder on disk from the submitted area back to the teacher's MasterFolder.
+    /// </summary>
     private async Task MoveFolderBackToTeacherAsync(CourseFolderInfo folder)
     {
         var teacherRoot = $"src/Folders/{folder.RootFolderName}/MasterFolder";
@@ -329,6 +352,7 @@ public class HodFolderController : ControllerBase
         await RewritePathsAsync(folder.CourseFolderId, currentRoot, teacherRoot);
     }
 
+    /// <summary>Updates stored directory/file paths after the folder root moved.</summary>
     private async Task RewritePathsAsync(int courseFolderId, string oldRootPath, string newRootPath)
     {
         await using var connection = new SqlConnection(_connectionString);
@@ -383,6 +407,7 @@ public class HodFolderController : ControllerBase
         }
     }
 
+    /// <summary>Sets the folder status.</summary>
     private async Task UpdateFolderStatusAsync(int courseFolderId, string status)
     {
         await using var connection = new SqlConnection(_connectionString);
@@ -399,6 +424,7 @@ public class HodFolderController : ControllerBase
         await command.ExecuteNonQueryAsync();
     }
 
+    /// <summary>Sets the folder status and its root path.</summary>
     private async Task UpdateFolderStatusAndRootPathAsync(int courseFolderId, string status, string rootPath)
     {
         await using var connection = new SqlConnection(_connectionString);
@@ -417,6 +443,7 @@ public class HodFolderController : ControllerBase
         await command.ExecuteNonQueryAsync();
     }
 
+    /// <summary>Sets the status and remarks of the folder's latest submission.</summary>
     private async Task UpdateLatestSubmissionStatusAsync(int courseFolderId, string status, string remarks)
     {
         await using var connection = new SqlConnection(_connectionString);
@@ -458,6 +485,7 @@ public class HodFolderController : ControllerBase
         await insert.ExecuteNonQueryAsync();
     }
 
+    /// <summary>Saves a rejection issue (HOD feedback) for the folder.</summary>
     private async Task InsertSubmissionIssueAsync(int courseFolderId, string issueMessage)
     {
         await using var connection = new SqlConnection(_connectionString);
@@ -476,17 +504,21 @@ public class HodFolderController : ControllerBase
         await command.ExecuteNonQueryAsync();
     }
 
+    /// <summary>True when the folder is Submitted or Approved.</summary>
     private static bool IsFolderLocked(string? status) =>
         string.Equals(status, "Submitted", StringComparison.OrdinalIgnoreCase)
         || string.Equals(status, "Approved", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>True when the HOD can view it (Submitted or Approved).</summary>
     private static bool IsReviewableStatus(string? status) =>
         string.Equals(status, "Submitted", StringComparison.OrdinalIgnoreCase)
         || string.Equals(status, "Approved", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Turns a stored relative path into a full disk path.</summary>
     private string GetAbsolutePath(string relativePath)
         => FolderStoragePath.Resolve(_environment, relativePath);
 
+    /// <summary>True when a directory belongs to the given course folder.</summary>
     private async Task<bool> DirectoryBelongsToFolderAsync(int directoryId, int courseFolderId)
     {
         await using var connection = new SqlConnection(_connectionString);
@@ -504,6 +536,7 @@ public class HodFolderController : ControllerBase
         return Convert.ToInt32(await command.ExecuteScalarAsync()) > 0;
     }
 
+    /// <summary>Contents of one folder directory: sub-folders and files.</summary>
     private async Task<CourseFolderContentsDto> GetFolderContentsAsync(int directoryId)
     {
         await using var connection = new SqlConnection(_connectionString);
@@ -625,6 +658,7 @@ public class HodFolderController : ControllerBase
         };
     }
 
+    /// <summary>Files stored in one directory.</summary>
     private async Task<List<CourseFolderFileDto>> GetFolderFilesAsync(int directoryId)
     {
         var files = new List<CourseFolderFileDto>();
@@ -660,6 +694,7 @@ public class HodFolderController : ControllerBase
         return files;
     }
 
+    /// <summary>The template sections of the folder with file counts and completion.</summary>
     private async Task<List<CourseFolderItemDto>> GetFolderItemsAsync(int courseFolderId)
     {
         var items = new List<CourseFolderItemDto>();
@@ -732,6 +767,7 @@ public class HodFolderController : ControllerBase
         return items;
     }
 
+    /// <summary>Works out total required sections, completed ones and overall percent.</summary>
     private static void ApplyOverviewProgress(CourseFolderOverviewDto dto)
     {
         dto.TotalRequiredFolders = dto.Folders.Count;
@@ -741,6 +777,7 @@ public class HodFolderController : ControllerBase
             : (int)Math.Round(dto.CompletedFolderCount * 100m / dto.TotalRequiredFolders);
     }
 
+    /// <summary>Counts files per template and category in the folder.</summary>
     private async Task<List<(string TemplateCode, string Category, int Count)>> GetCategoryCountsAsync(
         int courseFolderId)
     {
@@ -787,6 +824,7 @@ public class HodFolderController : ControllerBase
         return rows;
     }
 
+    /// <summary>Loads the folder info for an offered course.</summary>
     private async Task<CourseFolderInfo?> GetCourseFolderInfoByOfferedCourseAsync(int offeredCourseId)
     {
         await using var connection = new SqlConnection(_connectionString);
@@ -817,6 +855,7 @@ public class HodFolderController : ControllerBase
         };
     }
 
+    /// <summary>Basic info about a course folder (ID, root name/path, status).</summary>
     private sealed class CourseFolderInfo
     {
         public int CourseFolderId { get; set; }

@@ -6,6 +6,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>
+/// Database table GraderAllocations: assigns a grader account to a teacher, so the teacher can give that
+/// grader tasks.
+/// </summary>
 public partial class GraderAllocation
 {
     [Key]

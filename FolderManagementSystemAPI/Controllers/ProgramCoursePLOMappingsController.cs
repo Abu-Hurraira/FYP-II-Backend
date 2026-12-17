@@ -1,3 +1,5 @@
+// API for the HOD to map program courses to PLOs: course x PLO matrix, single cells, course list of a program,
+// add/remove courses.
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using Microsoft.AspNetCore.Mvc;
@@ -7,6 +9,7 @@ using WebApplication1.Models.TeacherScaffold;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/ProgramCoursePLOMappings.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class ProgramCoursePLOMappingsController : ControllerBase
@@ -14,6 +17,7 @@ public class ProgramCoursePLOMappingsController : ControllerBase
     private readonly FolderManagementDbContext _context;
     private readonly string _connectionString;
 
+    /// <summary>Receives the database context.</summary>
     public ProgramCoursePLOMappingsController(FolderManagementDbContext context)
     {
         _context = context;
@@ -21,6 +25,7 @@ public class ProgramCoursePLOMappingsController : ControllerBase
             ?? throw new InvalidOperationException("Database connection string not found.");
     }
 
+    /// <summary>GET programs/{id}/matrix: course x PLO matrix of a program with column totals.</summary>
     [HttpGet("programs/{programId:int}/matrix")]
     public async Task<ActionResult<ProgramPloMatrixDto>> GetProgramMatrix(int programId)
     {
@@ -109,6 +114,9 @@ public class ProgramCoursePLOMappingsController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// PUT programs/{id}/matrix: saves the whole matrix (each PLO column at most 100% across courses).
+    /// </summary>
     [HttpPut("programs/{programId:int}/matrix")]
     public async Task<ActionResult<ProgramPloMatrixDto>> SaveProgramMatrix(
         int programId,
@@ -188,6 +196,7 @@ public class ProgramCoursePLOMappingsController : ControllerBase
         return await GetProgramMatrix(programId);
     }
 
+    /// <summary>PUT programs/{id}/cell: saves one course-PLO percentage.</summary>
     [HttpPut("programs/{programId:int}/cell")]
     public async Task<ActionResult<ProgramPloMatrixDto>> SaveSingleCell(
         int programId,
@@ -287,6 +296,7 @@ public class ProgramCoursePLOMappingsController : ControllerBase
         return await GetProgramMatrix(programId);
     }
 
+    /// <summary>GET programs/{id}/courses: courses linked to the program.</summary>
     [HttpGet("programs/{programId:int}/courses")]
     public async Task<ActionResult<IEnumerable<ProgramCourseMappingListItemDto>>> GetProgramCourses(
         int programId)
@@ -347,6 +357,7 @@ public class ProgramCoursePLOMappingsController : ControllerBase
         return Ok(result);
     }
 
+    /// <summary>POST programs/{id}/courses: links a course to the program.</summary>
     [HttpPost("programs/{programId:int}/courses")]
     public async Task<ActionResult<ProgramCourseMappingListItemDto>> AddProgramCourse(
         int programId,
@@ -399,6 +410,10 @@ public class ProgramCoursePLOMappingsController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// DELETE program-course/{id}: unlinks a course from the program (also removes its PLO mappings and
+    /// teacher permissions).
+    /// </summary>
     [HttpDelete("program-course/{programCourseId:int}")]
     public async Task<IActionResult> RemoveProgramCourse(int programCourseId)
     {
@@ -496,6 +511,7 @@ public class ProgramCoursePLOMappingsController : ControllerBase
         });
     }
 
+    /// <summary>GET program-course/{id}: the PLO mapping grid of one program course.</summary>
     [HttpGet("program-course/{programCourseId:int}")]
     public async Task<ActionResult<ProgramCoursePloMappingGridDto>> GetMappingGrid(int programCourseId)
     {
@@ -557,6 +573,7 @@ public class ProgramCoursePLOMappingsController : ControllerBase
         });
     }
 
+    /// <summary>PUT program-course/{id}: saves the PLO mappings of one program course.</summary>
     [HttpPut("program-course/{programCourseId:int}")]
     public async Task<ActionResult<ProgramCoursePloMappingGridDto>> SaveMappings(
         int programCourseId,
@@ -637,6 +654,7 @@ public class ProgramCoursePLOMappingsController : ControllerBase
         return await GetMappingGrid(programCourseId);
     }
 
+    /// <summary>DELETE {mappingId}: deletes one course-PLO mapping.</summary>
     [HttpDelete("{mappingId:int}")]
     public async Task<IActionResult> DeleteMapping(int mappingId)
     {
@@ -653,6 +671,7 @@ public class ProgramCoursePLOMappingsController : ControllerBase
         return Ok(new { success = true, message = "Mapping removed successfully." });
     }
 
+    /// <summary>Makes sure every course offered in the program has a program-course link.</summary>
     private async Task EnsureProgramCoursesForProgramAsync(int programId)
     {
         var courseIds = await _context.OfferedCourses
@@ -701,6 +720,7 @@ public class ProgramCoursePLOMappingsController : ControllerBase
         }
     }
 
+    /// <summary>Short PLO column label like "P-1".</summary>
     private static string BuildPloColumnLabel(string ploCode, int index)
     {
         if (!string.IsNullOrWhiteSpace(ploCode))
@@ -726,6 +746,9 @@ public class ProgramCoursePLOMappingsController : ControllerBase
         return $"P-{index + 1}";
     }
 
+    /// <summary>
+    /// Short course label made from the title's initials (skipping small words like "and", "of").
+    /// </summary>
     private static string BuildCourseShortLabel(string courseCode, string courseTitle)
     {
         if (!string.IsNullOrWhiteSpace(courseTitle))
@@ -774,6 +797,9 @@ public class ProgramCoursePLOMappingsController : ControllerBase
         return "CRS";
     }
 
+    /// <summary>
+    /// Returns an error when any PLO column totals more than 100% across courses (null when fine).
+    /// </summary>
     private static object? ValidatePloColumnTotals(IEnumerable<SaveProgramPloMatrixCellDto> cells)
     {
         var grouped = cells
@@ -801,6 +827,7 @@ public class ProgramCoursePLOMappingsController : ControllerBase
         return null;
     }
 
+    /// <summary>For each PLO column: percentage used and remaining out of 100%.</summary>
     private static List<PloColumnCapacityDto> BuildPloColumnCapacities(
         List<ProgramPloMatrixColumnDto> columns,
         List<ProgramPloMatrixRowDto> rows)

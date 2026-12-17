@@ -42,6 +42,9 @@ public class AssessmentSamplePackService
         QuestPDF.Settings.License = LicenseType.Community;
     }
 
+    /// <summary>
+    /// Keeps the database context, folder sync service and web environment (for file paths).
+    /// </summary>
     public AssessmentSamplePackService(
         FolderManagementDbContext context,
         AssessmentFolderSyncService folderSync,
@@ -54,6 +57,10 @@ public class AssessmentSamplePackService
             ?? throw new InvalidOperationException("Database connection string not found.");
     }
 
+    /// <summary>
+    /// When best, average and worst samples all exist for an assessment, builds one combined PDF/Word pack
+    /// and puts it in the Samples folder, replacing the older pack.
+    /// </summary>
     public async Task TryPublishCombinedSamplesAsync(int assessmentId, int teacherUserId)
     {
         var assessment = await _context.Assessments
@@ -208,6 +215,10 @@ public class AssessmentSamplePackService
             assessmentId);
     }
 
+    /// <summary>
+    /// Removes leftover single best/average/worst copies that are no longer linked to an assessment from the
+    /// Samples folders.
+    /// </summary>
     private async Task PurgeUnlinkedIndividualSamplesFromBucketsAsync(
         SqlConnection connection,
         int offeredCourseId,
@@ -256,6 +267,7 @@ public class AssessmentSamplePackService
         }
     }
 
+    /// <summary>Builds the combined samples PDF: one headed section per sample (label, original file name, its content).</summary>
     private byte[] BuildCombinedPdf(
         string title,
         string subtitle,
@@ -356,6 +368,7 @@ public class AssessmentSamplePackService
         }).GeneratePdf();
     }
 
+    /// <summary>Builds the combined samples Word file with each sample's text under its label.</summary>
     private byte[] BuildCombinedDocx(
         string title,
         string subtitle,
@@ -461,6 +474,7 @@ public class AssessmentSamplePackService
         return stream.ToArray();
     }
 
+    /// <summary>Writes one XML part into the .docx zip package.</summary>
     private static void WriteZip(ZipArchive zip, string name, string xml)
     {
         var entry = zip.CreateEntry(name, CompressionLevel.Optimal);
@@ -468,6 +482,7 @@ public class AssessmentSamplePackService
         writer.Write(xml);
     }
 
+    /// <summary>XML of one formatted Word paragraph.</summary>
     private static string P(string text, bool bold, int size, string align, int after, bool italic = false)
     {
         var extra = (bold ? "<w:b/>" : "") + (italic ? "<w:i/>" : "");
@@ -485,6 +500,7 @@ public class AssessmentSamplePackService
             """;
     }
 
+    /// <summary>Plain text of a .docx file on disk ("" when it cannot be read).</summary>
     private static string ExtractDocxText(string absolutePath)
     {
         try
@@ -522,6 +538,7 @@ public class AssessmentSamplePackService
         }
     }
 
+    /// <summary>Splits text into paragraph-sized pieces for the combined document.</summary>
     private static IEnumerable<string> SplitParagraphs(string text)
     {
         var cleaned = Regex.Replace(text ?? string.Empty, @"\s+", " ").Trim();
@@ -537,6 +554,7 @@ public class AssessmentSamplePackService
         }
     }
 
+    /// <summary>Replaces characters that are not allowed in file names with "-".</summary>
     private static string Sanitize(string value)
     {
         foreach (var ch in Path.GetInvalidFileNameChars())

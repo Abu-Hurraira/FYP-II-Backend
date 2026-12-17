@@ -4,6 +4,10 @@ using FolderManagementSystemAPI.Models;
 
 namespace WebApplication1.Models.TeacherScaffold;
 
+/// <summary>
+/// Database table PLOCLOMappings: the CLO-PLO matrix. How much (%) a CLO contributes to a PLO, with approval
+/// status.
+/// </summary>
 public partial class Ploclomapping
 {
     public int MappingId { get; set; }

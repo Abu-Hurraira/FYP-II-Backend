@@ -3,15 +3,23 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Works out which academic session a request is about (CLOs, topics and mappings are stored per session).
+/// </summary>
 public class SessionScopeService
 {
     private readonly FolderManagementDbContext _context;
 
+    /// <summary>Keeps the database context.</summary>
     public SessionScopeService(FolderManagementDbContext context)
     {
         _context = context;
     }
 
+    /// <summary>
+    /// Finds the session to use: the one given, else the session of the offered course, else the latest
+    /// session of the program course.
+    /// </summary>
     public async Task<(bool Success, int SessionId, string Message)> TryResolveSessionIdAsync(
         int programCourseId,
         int? sessionId = null,

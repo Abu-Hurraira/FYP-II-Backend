@@ -3,6 +3,10 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>
+/// Database table CourseCatalogVersions: a saved snapshot (version) of a program's course catalog after an
+/// Excel import.
+/// </summary>
 [Table("CourseCatalogVersions")]
 public class CourseCatalogVersion
 {

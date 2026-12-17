@@ -1,5 +1,7 @@
+// Data shapes for the FCAR (Faculty Course Assessment Report) of an offered course.
 namespace FolderManagementSystemAPI.DTOs;
 
+/// <summary>A PLO listed in the FCAR report.</summary>
 public class FcarPloDto
 {
     public int PloId { get; set; }
@@ -7,6 +9,7 @@ public class FcarPloDto
     public string PloDescription { get; set; } = string.Empty;
 }
 
+/// <summary>One CLO row of the CLO-PLO table in the FCAR report.</summary>
 public class FcarCloPloMappingRowDto
 {
     public int CloId { get; set; }
@@ -15,6 +18,7 @@ public class FcarCloPloMappingRowDto
     public List<string> MappedPloCodes { get; set; } = new();
 }
 
+/// <summary>Count of students per grade (A-F) for the FCAR report.</summary>
 public class FcarGradeDistributionDto
 {
     public int GradeACount { get; set; }
@@ -25,6 +29,7 @@ public class FcarGradeDistributionDto
     public int GradeFCount { get; set; }
 }
 
+/// <summary>Grade counts, EEMU vector and average for one assessment item of a CLO.</summary>
 public class FcarCloItemDto
 {
     public string ItemName { get; set; } = string.Empty;
@@ -36,6 +41,7 @@ public class FcarCloItemDto
     public decimal AverageScore { get; set; }
 }
 
+/// <summary>All assessment items of one CLO with the CLO's overall average.</summary>
 public class FcarCloAssessmentDto
 {
     public int CloId { get; set; }
@@ -45,6 +51,7 @@ public class FcarCloAssessmentDto
     public decimal OverallCloAverage { get; set; }
 }
 
+/// <summary>EPAN average of one PLO compared with its goal.</summary>
 public class FcarPloEpanItemDto
 {
     public string PloCode { get; set; } = string.Empty;
@@ -53,6 +60,7 @@ public class FcarPloEpanItemDto
     public string Status { get; set; } = "PROFICIENT";
 }
 
+/// <summary>Input: save the teacher's written FCAR sections.</summary>
 public class SaveFcarReportInputDto
 {
     public int TeacherUserId { get; set; }
@@ -63,6 +71,7 @@ public class SaveFcarReportInputDto
     public string? ProposedActionsText { get; set; }
 }
 
+/// <summary>The whole FCAR report data for an offered course.</summary>
 public class FcarReportDto
 {
     public int OfferedCourseId { get; set; }

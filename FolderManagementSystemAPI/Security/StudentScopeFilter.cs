@@ -18,6 +18,10 @@ public sealed class StudentScopeFilter : IAsyncActionFilter
         "Auth"
     };
 
+    /// <summary>
+    /// Runs before every API action: a Student token may only call the allowed student-portal controllers;
+    /// everything else gets 403.
+    /// </summary>
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
         var user = context.HttpContext.User;

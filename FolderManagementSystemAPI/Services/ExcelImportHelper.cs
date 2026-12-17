@@ -20,6 +20,10 @@ public static class ExcelImportHelper
 
     public static readonly string[] SectionHeaders = { "section", "sectionname" };
 
+    /// <summary>
+    /// Makes header text comparable: lower case, '#' read as "no", spaces and punctuation removed ("Reg.#" ->
+    /// "regno").
+    /// </summary>
     public static string NormalizeHeader(string value)
     {
         // "Reg.#" -> "regno", "Sem No" -> "semno": '#' reads as "no", other punctuation is ignored.
@@ -27,6 +31,7 @@ public static class ExcelImportHelper
         return new string(text.Where(char.IsLetterOrDigit).ToArray());
     }
 
+    /// <summary>Maps each normalised header text of the header row to its column number.</summary>
     public static Dictionary<string, int> BuildHeaderMap(IXLRow headerRow)
     {
         var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -42,6 +47,9 @@ public static class ExcelImportHelper
         return map;
     }
 
+    /// <summary>
+    /// Column number of the first matching header name from the list, or 0 when none is found.
+    /// </summary>
     public static int GetColumnIndex(Dictionary<string, int> headerMap, params string[] possibleNames)
     {
         foreach (var name in possibleNames)
@@ -56,6 +64,10 @@ public static class ExcelImportHelper
         return 0;
     }
 
+    /// <summary>
+    /// Looks through the header row for any of the given names and returns its column number (0 when
+    /// missing).
+    /// </summary>
     public static int FindColumn(IXLRow headerRow, params string[] possibleNames)
     {
         var lastCol = headerRow.LastCellUsed()?.Address.ColumnNumber ?? 0;
@@ -74,6 +86,7 @@ public static class ExcelImportHelper
         return 0;
     }
 
+    /// <summary>Cell text as shown in Excel, trimmed ("" when the column number is 0).</summary>
     public static string GetCellValue(IXLRow row, int columnNumber)
     {
         return columnNumber <= 0
@@ -97,6 +110,7 @@ public static class ExcelImportHelper
             .Replace("-", "");
     }
 
+    /// <summary>True when two course titles/codes mean the same course after normalising them.</summary>
     public static bool CourseEquals(string? left, string? right)
     {
         var a = CourseMatchKey(left);

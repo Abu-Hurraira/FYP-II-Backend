@@ -1,15 +1,18 @@
+// API for saved versions of PEO/PLO catalogs: list versions, view one, and apply a version to a program.
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Services;
 using Microsoft.AspNetCore.Mvc;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/OutcomeCatalogVersions.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class OutcomeCatalogVersionsController : ControllerBase
 {
     private readonly OutcomeCatalogVersionService _service;
 
+    /// <summary>Receives the outcome catalog version service.</summary>
     public OutcomeCatalogVersionsController(OutcomeCatalogVersionService service)
     {
         _service = service;
@@ -28,6 +31,9 @@ public class OutcomeCatalogVersionsController : ControllerBase
         return Ok(await _service.ListVersionsAsync(outcomeType));
     }
 
+    /// <summary>
+    /// GET {id}: details of one PEO/PLO catalog version (optionally compared with a target program).
+    /// </summary>
     [HttpGet("{outcomeCatalogVersionId:int}")]
     public async Task<ActionResult<OutcomeCatalogVersionDetailDto>> GetDetail(
         int outcomeCatalogVersionId,
@@ -42,6 +48,7 @@ public class OutcomeCatalogVersionsController : ControllerBase
         return Ok(detail);
     }
 
+    /// <summary>POST {id}/apply: copies this PEO/PLO catalog version into a program.</summary>
     [HttpPost("{outcomeCatalogVersionId:int}/apply")]
     public async Task<ActionResult<ApplyOutcomeCatalogVersionResultDto>> Apply(
         int outcomeCatalogVersionId,

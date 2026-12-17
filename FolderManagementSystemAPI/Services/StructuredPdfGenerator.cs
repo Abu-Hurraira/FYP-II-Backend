@@ -4,6 +4,9 @@ using QuestPDF.Infrastructure;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Builds formatted PDF documents with QuestPDF: titled table sections, single tables and question papers.
+/// </summary>
 public static class StructuredPdfGenerator
 {
     private const string HeaderColor = "#E8F5E9";
@@ -14,6 +17,7 @@ public static class StructuredPdfGenerator
         QuestPDF.Settings.License = LicenseType.Community;
     }
 
+    /// <summary>PDF with a title, optional subtitle and several headed table sections.</summary>
     public static byte[] GenerateSections(
         string title,
         string? subtitle,
@@ -95,6 +99,7 @@ public static class StructuredPdfGenerator
         }).GeneratePdf();
     }
 
+    /// <summary>PDF with a title, optional subtitle and one table.</summary>
     public static byte[] GenerateTable(
         string title,
         string? subtitle,
@@ -166,6 +171,9 @@ public static class StructuredPdfGenerator
         }).GeneratePdf();
     }
 
+    /// <summary>
+    /// Question paper PDF: title, meta lines (course, marks ...) and numbered questions with marks and CLOs.
+    /// </summary>
     public static byte[] GenerateQuestionPaper(
         string title,
         IReadOnlyList<(string Label, string Value)> meta,
@@ -252,9 +260,11 @@ public static class StructuredPdfGenerator
         }).GeneratePdf();
     }
 
+    /// <summary>Style of a table header cell (green background, border, padding).</summary>
     private static IContainer HeaderCell(IContainer container) =>
         container.Background(HeaderColor).Border(0.5f).Padding(4);
 
+    /// <summary>Style of a table body cell (border, padding).</summary>
     private static IContainer BodyCell(IContainer container) =>
         container.Border(0.5f).Padding(4);
 }

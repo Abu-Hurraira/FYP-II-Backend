@@ -6,6 +6,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>
+/// Database table Sections: a class section of a session (e.g. BSCS-2A) with its student list file.
+/// </summary>
 public partial class Section
 {
     [Key]

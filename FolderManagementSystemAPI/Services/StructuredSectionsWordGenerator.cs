@@ -7,11 +7,15 @@ namespace FolderManagementSystemAPI.Services;
 /// <summary>Simple Word document with a title, subtitle, and heading + table sections.</summary>
 public static class StructuredSectionsWordGenerator
 {
+    /// <summary>One headed table section of a generated Word document.</summary>
     public sealed record Section(
         string Heading,
         IReadOnlyList<string> Headers,
         IReadOnlyList<IReadOnlyList<string>> Rows);
 
+    /// <summary>
+    /// Builds a Word (.docx) file with a title, optional subtitle and several headed table sections.
+    /// </summary>
     public static byte[] Generate(
         string title,
         string? subtitle,
@@ -30,6 +34,9 @@ public static class StructuredSectionsWordGenerator
         return stream.ToArray();
     }
 
+    /// <summary>
+    /// Builds a Word (.docx) file with a title, optional subtitle and plain paragraphs.
+    /// </summary>
     public static byte[] GenerateParagraphDoc(
         string title,
         string? subtitle,
@@ -78,6 +85,7 @@ public static class StructuredSectionsWordGenerator
         return stream.ToArray();
     }
 
+    /// <summary>Writes one XML part into the .docx zip package.</summary>
     private static void WriteEntry(ZipArchive zip, string name, string xml)
     {
         var entry = zip.CreateEntry(name, CompressionLevel.Optimal);
@@ -85,6 +93,7 @@ public static class StructuredSectionsWordGenerator
         writer.Write(xml);
     }
 
+    /// <summary>Builds the main document XML (title, subtitle, sections with tables).</summary>
     private static string BuildDocumentXml(
         string title,
         string? subtitle,
@@ -120,6 +129,7 @@ public static class StructuredSectionsWordGenerator
         return sb.ToString();
     }
 
+    /// <summary>Builds the XML of one table with a header row and body rows.</summary>
     private static string BuildSimpleTable(
         IReadOnlyList<string> headers,
         IReadOnlyList<IReadOnlyList<string>> rows)
@@ -195,6 +205,9 @@ public static class StructuredSectionsWordGenerator
         return sb.ToString();
     }
 
+    /// <summary>
+    /// Builds the XML of one formatted paragraph (bold, size, alignment, spacing, italic).
+    /// </summary>
     private static string Paragraph(
         string text,
         bool bold,

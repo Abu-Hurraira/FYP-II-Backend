@@ -14,6 +14,7 @@ public sealed class EnforceCallerUserIdFilter : IAsyncActionFilter
 {
     private readonly GraderAccessService _graderAccess;
 
+    /// <summary>Receives the grader access service (used to let graders act for their teacher).</summary>
     public EnforceCallerUserIdFilter(GraderAccessService graderAccess)
     {
         _graderAccess = graderAccess;
@@ -27,6 +28,10 @@ public sealed class EnforceCallerUserIdFilter : IAsyncActionFilter
         "HodUserId"
     };
 
+    /// <summary>
+    /// Runs before every API action: if a teacherUserId/hodUserId in the request is not the logged-in user
+    /// (and no exception applies), returns 403 Forbidden.
+    /// </summary>
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
         var user = context.HttpContext.User;
@@ -101,10 +106,15 @@ public sealed class EnforceCallerUserIdFilter : IAsyncActionFilter
         await next();
     }
 
+    /// <summary>True when the parameter name is teacherUserId.</summary>
     private static bool IsTeacherUserIdKey(string key) =>
         key.Equals("teacherUserId", StringComparison.OrdinalIgnoreCase)
         || key.Equals("TeacherUserId", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Reads an integer user ID from the query string, route values, action arguments or properties of the
+    /// request body.
+    /// </summary>
     private static bool TryGetInt(ActionExecutingContext context, string key, out int value)
     {
         value = 0;

@@ -1,5 +1,7 @@
+// Settings for login tokens (JWT), read from the "Jwt" section of appsettings.json.
 namespace FolderManagementSystemAPI.Options;
 
+/// <summary>JWT settings: secret key (32+ characters), issuer, audience and token lifetime.</summary>
 public class JwtOptions
 {
     public const string SectionName = "Jwt";

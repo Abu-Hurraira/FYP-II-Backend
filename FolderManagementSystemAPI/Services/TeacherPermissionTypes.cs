@@ -1,5 +1,9 @@
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Names of the permissions the HOD can give a teacher on a course (same text as the TeacherPermissionTypes
+/// table).
+/// </summary>
 public static class TeacherPermissionTypes
 {
     public const string ManageClos = "Manage CLOs";

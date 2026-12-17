@@ -1,3 +1,5 @@
+// API to manage offered courses (a course taught to a section in a session): list, by session, create, update,
+// delete and import for a session.
 using ClosedXML.Excel;
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
@@ -7,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/OfferedCourses.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class OfferedCoursesController : ControllerBase
@@ -14,6 +17,7 @@ public class OfferedCoursesController : ControllerBase
     private readonly FolderManagementDbContext _context;
     private readonly TeacherPermissionService _permissionService;
 
+    /// <summary>Receives the database context and the services it needs.</summary>
     public OfferedCoursesController(
         FolderManagementDbContext context,
         TeacherPermissionService permissionService)

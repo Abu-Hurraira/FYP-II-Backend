@@ -1,5 +1,7 @@
+// Data shapes for course folders: folder overview, contents, uploads and submission to the HOD.
 namespace FolderManagementSystemAPI.DTOs;
 
+/// <summary>Required vs uploaded file count of a folder category.</summary>
 public class FolderCategoryProgressDto
 {
     public string Category { get; set; } = string.Empty;
@@ -7,6 +9,7 @@ public class FolderCategoryProgressDto
     public int Uploaded { get; set; }
 }
 
+/// <summary>A course card on the teacher's folder submission screen.</summary>
 public class TeacherSubmissionCourseDto
 {
     public int OfferedCourseId { get; set; }
@@ -26,6 +29,7 @@ public class TeacherSubmissionCourseDto
     public string ProgressSummary { get; set; } = string.Empty;
 }
 
+/// <summary>Overview of a course folder (status, review, progress).</summary>
 public class CourseFolderOverviewDto
 {
     public int OfferedCourseId { get; set; }
@@ -49,6 +53,7 @@ public class CourseFolderOverviewDto
     public List<string> MissingPreview { get; set; } = new();
 }
 
+/// <summary>One sub-folder of a course folder with upload rules and file counts.</summary>
 public class CourseFolderItemDto
 {
     public int DirectoryId { get; set; }
@@ -70,12 +75,14 @@ public class CourseFolderItemDto
     public bool IsAutoManaged { get; set; }
 }
 
+/// <summary>Input: create a custom sub-folder.</summary>
 public class CreateCustomFolderDto
 {
     public int TeacherUserId { get; set; }
     public string FolderName { get; set; } = string.Empty;
 }
 
+/// <summary>One file in a course folder.</summary>
 public class CourseFolderFileDto
 {
     public int FileId { get; set; }
@@ -88,6 +95,7 @@ public class CourseFolderFileDto
     public DateTime UploadedAt { get; set; }
 }
 
+/// <summary>Contents of one folder: sub-folders and files.</summary>
 public class CourseFolderContentsDto
 {
     public int DirectoryId { get; set; }
@@ -97,6 +105,7 @@ public class CourseFolderContentsDto
     public List<CourseFolderFileDto> Files { get; set; } = new();
 }
 
+/// <summary>Result of uploading a file into a folder.</summary>
 public class FolderUploadResultDto
 {
     public string Message { get; set; } = string.Empty;
@@ -107,12 +116,14 @@ public class FolderUploadResultDto
     public string FilePath { get; set; } = string.Empty;
 }
 
+/// <summary>Whether the folder can be submitted, and which required files are missing.</summary>
 public class FolderValidationResultDto
 {
     public bool CanSubmit { get; set; }
     public List<string> MissingFiles { get; set; } = new();
 }
 
+/// <summary>Result of submitting a folder to the HOD.</summary>
 public class SubmitFolderResultDto
 {
     public bool Submitted { get; set; }

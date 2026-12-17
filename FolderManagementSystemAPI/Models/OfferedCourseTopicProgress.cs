@@ -3,6 +3,10 @@ using System.Collections.Generic;
 
 namespace WebApplication1.Models.TeacherScaffold;
 
+/// <summary>
+/// Database table OfferedCourseTopicProgress: whether a weekly topic has been completed in one offered course
+/// (section).
+/// </summary>
 public partial class OfferedCourseTopicProgress
 {
     public int ProgressId { get; set; }

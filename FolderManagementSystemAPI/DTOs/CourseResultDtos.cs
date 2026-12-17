@@ -1,3 +1,4 @@
+// Data shapes for course result generation: mark schemes, readiness, component marks and the result grid.
 namespace FolderManagementSystemAPI.DTOs;
 
 /// <summary>Fixed course totals derived from credit hours + lab flag.</summary>
@@ -15,6 +16,7 @@ public class CourseFixedMarkingDto
     public decimal FinalMarks { get; set; }
 }
 
+/// <summary>Result settings of a course: fixed marking plus assignment/quiz best-of counts.</summary>
 public class CourseResultSchemeDto
 {
     public CourseFixedMarkingDto Fixed { get; set; } = new();
@@ -32,6 +34,7 @@ public class CourseResultSchemeDto
     public bool HasLab => Fixed.HasLab;
 }
 
+/// <summary>Input: change the assignment/quiz best-of counts.</summary>
 public class SaveCourseResultBestOfDto
 {
     public int TeacherUserId { get; set; }
@@ -39,6 +42,7 @@ public class SaveCourseResultBestOfDto
     public int QuizBestOf { get; set; } = 6;
 }
 
+/// <summary>An extra custom mark item added to a mark scheme.</summary>
 public class MarkSchemeExtraItemDto
 {
     public string Key { get; set; } = string.Empty;
@@ -46,6 +50,7 @@ public class MarkSchemeExtraItemDto
     public decimal Marks { get; set; }
 }
 
+/// <summary>How the lab marks are split, with assigned and remaining marks.</summary>
 public class LabMarkSchemeDto
 {
     public int OfferedCourseId { get; set; }
@@ -64,6 +69,7 @@ public class LabMarkSchemeDto
     public DateTime? UpdatedAt { get; set; }
 }
 
+/// <summary>Input: save the lab mark split.</summary>
 public class SaveLabMarkSchemeDto
 {
     public int TeacherUserId { get; set; }
@@ -76,6 +82,7 @@ public class SaveLabMarkSchemeDto
     public List<MarkSchemeExtraItemDto>? ExtraItems { get; set; }
 }
 
+/// <summary>How the homework marks are split, with assigned and remaining marks.</summary>
 public class HomeworkMarkSchemeDto
 {
     public int OfferedCourseId { get; set; }
@@ -91,6 +98,7 @@ public class HomeworkMarkSchemeDto
     public DateTime? UpdatedAt { get; set; }
 }
 
+/// <summary>Input: save the homework mark split.</summary>
 public class SaveHomeworkMarkSchemeDto
 {
     public int TeacherUserId { get; set; }
@@ -100,6 +108,7 @@ public class SaveHomeworkMarkSchemeDto
     public List<MarkSchemeExtraItemDto>? ExtraItems { get; set; }
 }
 
+/// <summary>One assessment in the result readiness check and whether its setup is complete.</summary>
 public class CourseResultReadinessItemDto
 {
     public int AssessmentId { get; set; }
@@ -108,6 +117,7 @@ public class CourseResultReadinessItemDto
     public bool IsSetupComplete { get; set; }
 }
 
+/// <summary>Readiness of one assessment type (required vs completed count).</summary>
 public class CourseResultReadinessGroupDto
 {
     public string AssessmentTypeName { get; set; } = string.Empty;
@@ -117,6 +127,7 @@ public class CourseResultReadinessGroupDto
     public List<CourseResultReadinessItemDto> Items { get; set; } = new();
 }
 
+/// <summary>Whether a course's result can be generated, with blockers and warnings.</summary>
 public class CourseResultReadinessDto
 {
     public int OfferedCourseId { get; set; }
@@ -143,6 +154,7 @@ public class CourseResultReadinessDto
     public LabMarkSchemeDto? LabScheme { get; set; }
 }
 
+/// <summary>One student's row in the generated result (components, totals, grade).</summary>
 public class CourseResultStudentRowDto
 {
     public int StudentId { get; set; }
@@ -165,6 +177,7 @@ public class CourseResultStudentRowDto
     public List<int> SelectedQuizIds { get; set; } = new();
 }
 
+/// <summary>The generated result grid of a course.</summary>
 public class CourseResultGridDto
 {
     public int OfferedCourseId { get; set; }
@@ -185,11 +198,13 @@ public class CourseResultGridDto
     public List<CourseResultStudentRowDto> Students { get; set; } = new();
 }
 
+/// <summary>Input: generate the course result.</summary>
 public class GenerateCourseResultDto
 {
     public int TeacherUserId { get; set; }
 }
 
+/// <summary>An extra component-marks column.</summary>
 public class ComponentMarksExtraColumnDto
 {
     public string Key { get; set; } = string.Empty;
@@ -197,6 +212,9 @@ public class ComponentMarksExtraColumnDto
     public decimal MaxMarks { get; set; }
 }
 
+/// <summary>
+/// One student's row on the component marks sheet (attendance, lab tasks, project, extras).
+/// </summary>
 public class ComponentMarksStudentRowDto
 {
     public int StudentId { get; set; }
@@ -208,6 +226,7 @@ public class ComponentMarksStudentRowDto
     public Dictionary<string, decimal?> ExtraObtained { get; set; } = new();
 }
 
+/// <summary>The component marks sheet of a course.</summary>
 public class ComponentMarksSheetDto
 {
     public int OfferedCourseId { get; set; }
@@ -225,6 +244,7 @@ public class ComponentMarksSheetDto
     public List<ComponentMarksStudentRowDto> Students { get; set; } = new();
 }
 
+/// <summary>Input: one student's component marks.</summary>
 public class SaveComponentMarksEntryDto
 {
     public int StudentId { get; set; }
@@ -234,6 +254,7 @@ public class SaveComponentMarksEntryDto
     public Dictionary<string, decimal?>? ExtraObtained { get; set; }
 }
 
+/// <summary>Input: save component marks for many students.</summary>
 public class SaveComponentMarksDto
 {
     public int TeacherUserId { get; set; }

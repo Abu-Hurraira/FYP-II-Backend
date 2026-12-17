@@ -5,12 +5,20 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Builds the HOD's course dashboard: one block per course with its sections, teachers, permissions and
+/// weekly-content progress.
+/// </summary>
 public class HodCoursesDashboardService
 {
     private readonly FolderManagementDbContext _context;
     private readonly TeacherPermissionService _permissionService;
     private readonly string _connectionString;
 
+    /// <summary>
+    /// Keeps the database context, the permission service and the connection string (for fast bulk SQL
+    /// reads).
+    /// </summary>
     public HodCoursesDashboardService(
         FolderManagementDbContext context,
         TeacherPermissionService permissionService)
@@ -21,6 +29,7 @@ public class HodCoursesDashboardService
             ?? throw new InvalidOperationException("Database connection string not found.");
     }
 
+    /// <summary>Full dashboard: every course block with permissions and section progress.</summary>
     public async Task<HodCoursesDashboardDto> BuildAsync()
     {
         var offeredCourses = await LoadActiveOfferingsAsync();
@@ -67,6 +76,9 @@ public class HodCoursesDashboardService
         return blocks.FirstOrDefault();
     }
 
+    /// <summary>
+    /// Loads offered courses (optionally of one course) with course, section, session and teacher.
+    /// </summary>
     private async Task<List<OfferedCourse>> LoadActiveOfferingsAsync(int? courseId = null)
     {
         var query = _context.OfferedCourses
@@ -90,6 +102,10 @@ public class HodCoursesDashboardService
             .ToListAsync();
     }
 
+    /// <summary>
+    /// Groups offered courses into course blocks; with includeDetails it also adds permissions and section
+    /// progress.
+    /// </summary>
     private async Task<List<HodCourseDashboardBlockDto>> BuildBlocksAsync(
         List<OfferedCourse> offeredCourses,
         bool includeDetails)
@@ -195,6 +211,9 @@ public class HodCoursesDashboardService
         return blocks;
     }
 
+    /// <summary>
+    /// Progress of one section: weekly topics covered vs gaps compared with the other sections of the course.
+    /// </summary>
     private static HodSectionProgressDto BuildSectionProgress(
         OfferedCourse oc,
         Dictionary<(int ProgramId, int CourseId), int> programCourseIdMap,
@@ -244,6 +263,7 @@ public class HodCoursesDashboardService
         };
     }
 
+    /// <summary>Looks up program course ids for many (program, course) pairs in one query.</summary>
     private async Task<Dictionary<(int ProgramId, int CourseId), int>> LoadProgramCourseIdsAsync(
         List<(int ProgramId, int CourseId)> keys)
     {
@@ -276,6 +296,9 @@ public class HodCoursesDashboardService
         return map;
     }
 
+    /// <summary>
+    /// For each (program, course, session), the offered courses (sections) to compare with, in one query.
+    /// </summary>
     private async Task<Dictionary<(int ProgramId, int CourseId, int SessionId), List<int>>> LoadComparablesBulkAsync(
         List<(int ProgramId, int CourseId, int SessionId)> keys)
     {
@@ -317,6 +340,9 @@ public class HodCoursesDashboardService
         return map;
     }
 
+    /// <summary>
+    /// For each (program course, session), the ids of its lowest-level weekly topics, in one query.
+    /// </summary>
     private async Task<Dictionary<(int ProgramCourseId, int SessionId), List<int>>> LoadLeafTopicsBulkAsync(
         IEnumerable<(int ProgramCourseId, int SessionId)> keys)
     {
@@ -379,6 +405,9 @@ public class HodCoursesDashboardService
         return map;
     }
 
+    /// <summary>
+    /// Which topics each offered course has completed ("offeredCourseId|topicId" -> done), in one query.
+    /// </summary>
     private async Task<Dictionary<string, bool>> LoadProgressMapBulkAsync(List<int> offeredCourseIds)
     {
         var map = new Dictionary<string, bool>();
@@ -411,6 +440,7 @@ public class HodCoursesDashboardService
         return map;
     }
 
+    /// <summary>True when the section is section A.</summary>
     private static bool IsSectionAName(string? sectionName) =>
         SectionNameFormatter.IsSectionA(sectionName);
 }

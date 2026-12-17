@@ -3,6 +3,10 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>
+/// Database table StudentCourseResults: a student's generated final result in an offered course (component
+/// marks, total, percentage).
+/// </summary>
 public class StudentCourseResult
 {
     [Key]

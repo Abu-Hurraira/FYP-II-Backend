@@ -1,3 +1,5 @@
+// API for a course's CLOs (Course Learning Outcomes): list, add, import from Excel/Word, edit, delete and submit
+// to the HOD.
 using ClosedXML.Excel;
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
@@ -9,6 +11,7 @@ using System;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/CLOs.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class CLOsController : ControllerBase
@@ -19,6 +22,10 @@ public class CLOsController : ControllerBase
     private readonly ContentSubmissionService _contentSubmissionService;
     private readonly NotificationService _notificationService;
 
+    /// <summary>
+    /// Receives the database context and the permission, session, content submission and notification
+    /// services.
+    /// </summary>
     public CLOsController(
         FolderManagementDbContext context,
         TeacherPermissionService permissionService,
@@ -33,6 +40,9 @@ public class CLOsController : ControllerBase
         _notificationService = notificationService;
     }
 
+    /// <summary>
+    /// GET program-course/{id}: CLOs of the course in the session (non-editors only see approved ones).
+    /// </summary>
     [HttpGet("program-course/{programCourseId:int}")]
     public async Task<ActionResult<IEnumerable<CloDto>>> GetProgramCourseClos(
         int programCourseId,
@@ -88,6 +98,9 @@ public class CLOsController : ControllerBase
         return Ok(clos);
     }
 
+    /// <summary>
+    /// POST program-course/{id}: adds a new CLO (needs CLO permission; content must be editable).
+    /// </summary>
     [HttpPost("program-course/{programCourseId:int}")]
     public async Task<ActionResult<CloDto>> CreateClo(
         int programCourseId,
@@ -175,6 +188,7 @@ public class CLOsController : ControllerBase
         });
     }
 
+    /// <summary>POST program-course/{id}/import: imports CLOs from an uploaded Excel/Word file.</summary>
     [HttpPost("program-course/{programCourseId:int}/import")]
     [Consumes("multipart/form-data")]
     public async Task<ActionResult<CloImportResultDto>> ImportClos(
@@ -334,6 +348,7 @@ public class CLOsController : ControllerBase
         });
     }
 
+    /// <summary>PUT {cloId}: edits a CLO (only Draft or Rejected ones).</summary>
     [HttpPut("{cloId:int}")]
     public async Task<ActionResult<CloDto>> UpdateClo(
         int cloId,
@@ -421,6 +436,7 @@ public class CLOsController : ControllerBase
         });
     }
 
+    /// <summary>DELETE {cloId}: deletes a CLO (only Draft or Rejected ones).</summary>
     [HttpDelete("{cloId:int}")]
     public async Task<IActionResult> DeleteClo(
         int cloId,
@@ -468,6 +484,9 @@ public class CLOsController : ControllerBase
         return Ok(new { message = "CLO deleted." });
     }
 
+    /// <summary>
+    /// POST submit-by-program-course/{id}: sends the CLOs for HOD review and notifies the HODs.
+    /// </summary>
     [HttpPost("submit-by-program-course/{programCourseId:int}")]
     public async Task<ActionResult<SubmitContentResultDto>> SubmitByProgramCourse(
         int programCourseId,
@@ -510,6 +529,9 @@ public class CLOsController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// True when the teacher has the "manage CLOs" permission (for the section, or the course).
+    /// </summary>
     private async Task<bool> CanManageClosAsync(int programCourseId, int teacherUserId, int? offeredCourseId = null)
     {
         var exists = await _context.AcademicProgramCourses
@@ -535,6 +557,7 @@ public class CLOsController : ControllerBase
             TeacherPermissionTypes.ManageClos);
     }
 
+    /// <summary>Maps each header name in the first row to its column number.</summary>
     private static Dictionary<string, int> BuildHeaderMap(IXLRow headerRow)
     {
         var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -552,6 +575,7 @@ public class CLOsController : ControllerBase
         return map;
     }
 
+    /// <summary>Finds the column number of the first matching header name (or 0 / not found).</summary>
     private static int GetColumnIndex(Dictionary<string, int> headerMap, string[] candidates)
     {
         foreach (var candidate in candidates)

@@ -6,15 +6,21 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Saves snapshots ("versions") of a program's PLO or PEO list after an import, and copies them into other
+/// programs.
+/// </summary>
 public class OutcomeCatalogVersionService
 {
     private readonly FolderManagementDbContext _context;
 
+    /// <summary>Keeps the database context.</summary>
     public OutcomeCatalogVersionService(FolderManagementDbContext context)
     {
         _context = context;
     }
 
+    /// <summary>All saved versions of one outcome type (PLO or PEO), newest first.</summary>
     public async Task<List<OutcomeCatalogVersionListItemDto>> ListVersionsAsync(string outcomeType)
     {
         var type = OutcomeCatalogTypes.Normalize(outcomeType);
@@ -40,6 +46,7 @@ public class OutcomeCatalogVersionService
             .ToListAsync();
     }
 
+    /// <summary>One saved version with its items, marking items the target program already has.</summary>
     public async Task<OutcomeCatalogVersionDetailDto?> GetVersionDetailAsync(
         int outcomeCatalogVersionId,
         int? targetProgramId)
@@ -116,6 +123,10 @@ public class OutcomeCatalogVersionService
         };
     }
 
+    /// <summary>
+    /// Saves a new version from imported items, unless the latest version of that program has exactly the
+    /// same items (same fingerprint).
+    /// </summary>
     public async Task<(OutcomeCatalogVersion Version, bool CreatedNew)> EnsureVersionFromSnapshotAsync(
         string outcomeType,
         int sourceProgramId,
@@ -196,6 +207,9 @@ public class OutcomeCatalogVersionService
         return (version, true);
     }
 
+    /// <summary>
+    /// Copies the chosen PLOs/PEOs of a version into the target program, skipping ones it already has.
+    /// </summary>
     public async Task<(bool Ok, string Message, ApplyOutcomeCatalogVersionResultDto? Result)> ApplyVersionAsync(
         int outcomeCatalogVersionId,
         ApplyOutcomeCatalogVersionDto dto)
@@ -325,6 +339,9 @@ public class OutcomeCatalogVersionService
         return (true, result.Message, result);
     }
 
+    /// <summary>
+    /// A text key built from all item codes and descriptions, used to tell whether two lists are identical.
+    /// </summary>
     public static string BuildFingerprint(IEnumerable<OutcomeCatalogSnapshotItem> items)
     {
         var sb = new StringBuilder();
@@ -341,6 +358,7 @@ public class OutcomeCatalogVersionService
         return Convert.ToHexString(bytes);
     }
 
+    /// <summary>Trimmed upper-case text used for comparisons.</summary>
     private static string NormalizeKey(string? value) =>
         (value ?? string.Empty).Trim().ToUpperInvariant();
 }

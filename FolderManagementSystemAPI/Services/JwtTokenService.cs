@@ -8,6 +8,9 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Creates the JWT login token that the frontend sends with every API request (user id, role, email claims).
+/// </summary>
 public class JwtTokenService
 {
     public const string UserIdClaim = ClaimTypes.NameIdentifier;
@@ -18,11 +21,18 @@ public class JwtTokenService
 
     private readonly JwtOptions _options;
 
+    /// <summary>
+    /// Keeps the JWT settings (secret key, issuer, audience, lifetime) from appsettings.
+    /// </summary>
     public JwtTokenService(IOptions<JwtOptions> options)
     {
         _options = options.Value;
     }
 
+    /// <summary>
+    /// Builds and signs a token for the user and returns it with its expiry time. The key must be at least 32
+    /// characters.
+    /// </summary>
     public (string Token, DateTime ExpiresAtUtc) CreateToken(User user)
     {
         if (string.IsNullOrWhiteSpace(_options.Key) || _options.Key.Length < 32)

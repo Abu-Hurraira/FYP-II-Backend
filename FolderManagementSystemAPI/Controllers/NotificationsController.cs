@@ -1,20 +1,24 @@
+// API for in-app notifications: list a user's notifications, mark read, mark all read, delete, clear read ones.
 using FolderManagementSystemAPI.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/Notifications.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class NotificationsController : ControllerBase
 {
     private readonly FolderManagementDbContext _context;
 
+    /// <summary>Receives the database context.</summary>
     public NotificationsController(FolderManagementDbContext context)
     {
         _context = context;
     }
 
+    /// <summary>GET user/{userId}: the user's notifications, newest first.</summary>
     [HttpGet("user/{userId:int}")]
     public async Task<IActionResult> GetUserNotifications(int userId)
     {
@@ -101,6 +105,7 @@ public class NotificationsController : ControllerBase
         return Ok(result);
     }
 
+    /// <summary>PATCH {id}/read: marks one notification as read.</summary>
     [HttpPatch("{notificationId:int}/read")]
     public async Task<IActionResult> MarkRead(int notificationId)
     {
@@ -121,6 +126,7 @@ public class NotificationsController : ControllerBase
         return Ok(new { message = "Marked as read.", notification.NotificationId, notification.IsRead });
     }
 
+    /// <summary>PATCH user/{userId}/read-all: marks all of a user's notifications as read.</summary>
     [HttpPatch("user/{userId:int}/read-all")]
     public async Task<IActionResult> MarkAllRead(int userId)
     {
@@ -141,6 +147,7 @@ public class NotificationsController : ControllerBase
         return Ok(new { message = "All notifications marked as read.", updatedCount = unread.Count });
     }
 
+    /// <summary>DELETE {id}: deletes one notification.</summary>
     [HttpDelete("{notificationId:int}")]
     public async Task<IActionResult> DeleteNotification(int notificationId)
     {
@@ -158,6 +165,7 @@ public class NotificationsController : ControllerBase
         return Ok(new { message = "Notification deleted.", notificationId });
     }
 
+    /// <summary>DELETE user/{userId}/clear-read: deletes all read notifications of a user.</summary>
     [HttpDelete("user/{userId:int}/clear-read")]
     public async Task<IActionResult> ClearReadNotifications(int userId)
     {

@@ -1,5 +1,6 @@
 namespace FolderManagementSystemAPI.DTOs
 {
+    /// <summary>Input: create an academic session (semester) for a program.</summary>
     public class CreateAcademicSessionDto
     {
         public int ProgramId { get; set; }

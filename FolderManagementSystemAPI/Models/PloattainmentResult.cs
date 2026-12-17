@@ -3,6 +3,10 @@ using FolderManagementSystemAPI.Models;
 
 namespace WebApplication1.Models.TeacherScaffold;
 
+/// <summary>
+/// Database table PLOAttainmentResults: the calculated attainment % of one PLO for one offered course
+/// (section).
+/// </summary>
 public partial class PloattainmentResult
 {
     public int AttainmentId { get; set; }

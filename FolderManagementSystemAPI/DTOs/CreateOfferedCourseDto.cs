@@ -1,5 +1,8 @@
 ﻿namespace FolderManagementSystemAPI.DTOs
 {
+    /// <summary>
+    /// Input: offer a course to a section with a teacher; optionally enroll the section's students.
+    /// </summary>
     public class CreateOfferedCourseDto
     {
         public int SectionId { get; set; }

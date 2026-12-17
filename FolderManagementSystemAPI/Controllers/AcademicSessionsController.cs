@@ -1,3 +1,5 @@
+// API to manage academic sessions (e.g. Fall 2025 of a program): list, by program, details, create, update,
+// delete.
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using FolderManagementSystemAPI.DTOs;
@@ -5,6 +7,7 @@ using FolderManagementSystemAPI.Models;
 
 namespace FolderManagementSystemAPI.Controllers
 {
+    /// <summary>CRUD endpoints under api/AcademicSessions.</summary>
     [Route("api/[controller]")]
     [ApiController]
     public class AcademicSessionsController : ControllerBase
@@ -16,11 +19,13 @@ namespace FolderManagementSystemAPI.Controllers
 
         private readonly FolderManagementDbContext _context;
 
+        /// <summary>Receives the database context.</summary>
         public AcademicSessionsController(FolderManagementDbContext context)
         {
             _context = context;
         }
 
+        /// <summary>GET: all sessions.</summary>
         [HttpGet]
         public async Task<IActionResult> GetSessions()
         {
@@ -44,6 +49,7 @@ namespace FolderManagementSystemAPI.Controllers
             return Ok(sessions);
         }
 
+        /// <summary>GET by-program/{id}: sessions of one program.</summary>
         [HttpGet("by-program/{programId:int}")]
         public async Task<IActionResult> GetSessionsByProgram(int programId)
         {
@@ -77,6 +83,7 @@ namespace FolderManagementSystemAPI.Controllers
             return Ok(sessions);
         }
 
+        /// <summary>GET {id}: one session.</summary>
         [HttpGet("{id:int}")]
         public async Task<IActionResult> GetSessionById(int id)
         {
@@ -107,6 +114,7 @@ namespace FolderManagementSystemAPI.Controllers
             return Ok(session);
         }
 
+        /// <summary>POST: creates a session for a program (season must be Fall/Spring/Summer, start date required).</summary>
         [HttpPost]
         public async Task<IActionResult> CreateSession(CreateAcademicSessionDto dto)
         {
@@ -213,6 +221,7 @@ namespace FolderManagementSystemAPI.Controllers
             });
         }
 
+        /// <summary>PUT {id}: updates a session.</summary>
         [HttpPut("{id:int}")]
         public async Task<IActionResult> UpdateSession(int id, UpdateAcademicSessionDto dto)
         {
@@ -289,6 +298,7 @@ namespace FolderManagementSystemAPI.Controllers
             });
         }
 
+        /// <summary>DELETE {id}: deletes a session (refused while it still has sections).</summary>
         [HttpDelete("{id:int}")]
         public async Task<IActionResult> DeleteSession(int id)
         {
@@ -325,6 +335,9 @@ namespace FolderManagementSystemAPI.Controllers
             });
         }
 
+        /// <summary>
+        /// Accepts only Fall, Spring or Summer and returns it with a capital first letter (null otherwise).
+        /// </summary>
         private static string? NormalizeSeason(string value)
         {
             var trimmed = value.Trim();

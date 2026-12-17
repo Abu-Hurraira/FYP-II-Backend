@@ -6,8 +6,12 @@ using System.Text.RegularExpressions;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Builds the Word (.docx) question paper of an assignment or quiz from its questions.
+/// </summary>
 public static class AssignmentWordGenerator
 {
+    /// <summary>One question (or sub-part) to print: number, text, marks, CLOs and its parts.</summary>
     public sealed record QuestionBlock(
         string Number,
         string Text,
@@ -15,6 +19,10 @@ public static class AssignmentWordGenerator
         string? Clos,
         IReadOnlyList<QuestionBlock> Parts);
 
+    /// <summary>
+    /// Returns the .docx bytes of the paper: header (course, number, title, due date, total marks) and all
+    /// questions.
+    /// </summary>
     public static byte[] Generate(
         string courseCode,
         int assignmentNo,
@@ -44,6 +52,10 @@ public static class AssignmentWordGenerator
         return stream.ToArray();
     }
 
+    /// <summary>
+    /// File name for the paper, e.g. "CSC-102 Assignment - 1.docx" (characters not allowed in file names are
+    /// removed).
+    /// </summary>
     public static string FileName(string courseCode, int assignmentNo, string kind = "Assignment")
     {
         var paper = string.IsNullOrWhiteSpace(kind) ? "Assignment" : kind.Trim();
@@ -57,6 +69,7 @@ public static class AssignmentWordGenerator
         return $"{prefix} {paper} - {assignmentNo}.docx";
     }
 
+    /// <summary>Writes one XML part into the .docx zip package.</summary>
     private static void WriteEntry(ZipArchive zip, string name, string xml)
     {
         var entry = zip.CreateEntry(name, CompressionLevel.Optimal);
@@ -64,6 +77,7 @@ public static class AssignmentWordGenerator
         writer.Write(xml);
     }
 
+    /// <summary>Builds the main document XML of the paper.</summary>
     private static string BuildDocumentXml(
         string courseCode,
         int assignmentNo,
@@ -133,6 +147,7 @@ public static class AssignmentWordGenerator
         return sb.ToString();
     }
 
+    /// <summary>Writes one question (and its sub-parts, indented) with marks and CLO line.</summary>
     private static void AppendQuestion(StringBuilder sb, QuestionBlock question, int level)
     {
         var marks = string.IsNullOrWhiteSpace(question.Marks) ? string.Empty : $" ({question.Marks} marks)";
@@ -172,6 +187,7 @@ public static class AssignmentWordGenerator
         }
     }
 
+    /// <summary>"CLOs: ..." line for a question, or "" when it has no CLOs.</summary>
     private static string FormatCloLine(string? clos)
     {
         var value = (clos ?? string.Empty).Trim();
@@ -183,6 +199,7 @@ public static class AssignmentWordGenerator
         return $"CLO: {value}";
     }
 
+    /// <summary>Splits question text into non-empty lines.</summary>
     private static IEnumerable<string> SplitLines(string text)
     {
         var value = (text ?? string.Empty).Replace("\r\n", "\n").Trim();
@@ -201,6 +218,9 @@ public static class AssignmentWordGenerator
         }
     }
 
+    /// <summary>
+    /// Removes a leading "Assignment 3"/"Quiz 3" from the title so it is not printed twice.
+    /// </summary>
     private static string CleanTitle(string title, int assignmentNo, string kind)
     {
         var value = (title ?? string.Empty).Trim();
@@ -214,6 +234,7 @@ public static class AssignmentWordGenerator
         return value;
     }
 
+    /// <summary>XML of one Word paragraph (bold, size, spacing, left indent).</summary>
     private static string Paragraph(string text, bool bold, int size, int after, int indent = 0)
     {
         var extra = bold ? "<w:b/><w:bCs/>" : "";

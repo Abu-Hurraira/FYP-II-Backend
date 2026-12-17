@@ -4,6 +4,10 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace WebApplication1.Models.TeacherScaffold;
 
+/// <summary>
+/// Database table CourseTopics: a weekly content topic (or nested sub-topic) of a program course in a
+/// session.
+/// </summary>
 public partial class CourseTopic
 {
     public int TopicId { get; set; }

@@ -1,9 +1,12 @@
+// API for grader tasks: a grader sees their assigned courses/tasks; a teacher views and saves the tasks given to
+// their graders.
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Services;
 using Microsoft.AspNetCore.Mvc;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/GraderTasks.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class GraderTasksController : ControllerBase
@@ -11,12 +14,14 @@ public class GraderTasksController : ControllerBase
     private readonly GraderAccessService _graderAccess;
     private readonly NotificationService _notifications;
 
+    /// <summary>Receives the grader access and notification services.</summary>
     public GraderTasksController(GraderAccessService graderAccess, NotificationService notifications)
     {
         _graderAccess = graderAccess;
         _notifications = notifications;
     }
 
+    /// <summary>GET mine: the logged-in grader's assigned courses and tasks.</summary>
     [HttpGet("mine")]
     public async Task<ActionResult<IEnumerable<GraderAssignedCourseDto>>> GetMine()
     {
@@ -34,6 +39,9 @@ public class GraderTasksController : ControllerBase
         return Ok(await _graderAccess.GetMineAsync(userId.Value));
     }
 
+    /// <summary>
+    /// GET teacher/{id}: the teacher's grader tasks page (graders, courses and assigned tasks).
+    /// </summary>
     [HttpGet("teacher/{teacherUserId:int}")]
     public async Task<ActionResult<TeacherGraderTasksPageDto>> GetTeacherPage(
         int teacherUserId,
@@ -53,6 +61,9 @@ public class GraderTasksController : ControllerBase
         return Ok(await _graderAccess.GetTeacherPageAsync(teacherUserId, programId));
     }
 
+    /// <summary>
+    /// PUT: saves the tasks a teacher assigns to graders (teacher can only change their own).
+    /// </summary>
     [HttpPut]
     public async Task<ActionResult<TeacherGraderTasksPageDto>> Save(SaveGraderTasksDto dto)
     {

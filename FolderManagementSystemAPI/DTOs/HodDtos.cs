@@ -1,5 +1,7 @@
+// Data shapes for HOD screens: course dashboard, section progress and folder reviews.
 namespace FolderManagementSystemAPI.DTOs;
 
+/// <summary>A course in the HOD's summary with its section and teacher counts.</summary>
 public class HodCourseSummaryDto
 {
     public int CourseId { get; set; }
@@ -12,6 +14,7 @@ public class HodCourseSummaryDto
     public int OfferingCount { get; set; }
 }
 
+/// <summary>A submitted course folder waiting for HOD review.</summary>
 public class HodSubmittedReviewDto
 {
     public int OfferedCourseId { get; set; }
@@ -29,12 +32,14 @@ public class HodSubmittedReviewDto
     public string ReviewStatus { get; set; } = "Pending";
 }
 
+/// <summary>Input: HOD's feedback when reviewing a folder.</summary>
 public class ReviewFolderSubmissionDto
 {
     public int HodUserId { get; set; }
     public string? Feedback { get; set; }
 }
 
+/// <summary>Result of reviewing a folder (new status and lock state).</summary>
 public class ReviewFolderResultDto
 {
     public string Message { get; set; } = string.Empty;
@@ -43,6 +48,7 @@ public class ReviewFolderResultDto
     public bool IsLocked { get; set; }
 }
 
+/// <summary>Progress of one section of a course (weekly content, uploads, folder).</summary>
 public class HodSectionProgressDto
 {
     public int OfferedCourseId { get; set; }
@@ -64,6 +70,9 @@ public class HodSectionProgressDto
     public bool ShowActionButtons { get; set; }
 }
 
+/// <summary>
+/// One course block on the HOD dashboard with its teachers, sections and permissions.
+/// </summary>
 public class HodCourseDashboardBlockDto
 {
     public int CourseId { get; set; }
@@ -85,11 +94,13 @@ public class HodCourseDashboardBlockDto
     public List<HodSectionProgressDto> Sections { get; set; } = new();
 }
 
+/// <summary>All course blocks for the HOD dashboard.</summary>
 public class HodCoursesDashboardDto
 {
     public List<HodCourseDashboardBlockDto> Courses { get; set; } = new();
 }
 
+/// <summary>One offered course card for the HOD dashboard.</summary>
 public class HodCourseCardDto
 {
     public int OfferedCourseId { get; set; }
@@ -146,6 +157,7 @@ public class HodCourseCardDto
     public bool IsSubmitted { get; set; }
 }
 
+/// <summary>One page of HOD dashboard course cards (paging info included).</summary>
 public class HodDashboardCoursesPageDto
 {
     public List<HodCourseCardDto> Items { get; set; } = new();

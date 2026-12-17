@@ -1,5 +1,6 @@
 ﻿namespace FolderManagementSystemAPI.DTOs
 {
+    /// <summary>Input: create a PEO for a program.</summary>
     public class CreatePeoDto
     {
         public int ProgramId { get; set; }

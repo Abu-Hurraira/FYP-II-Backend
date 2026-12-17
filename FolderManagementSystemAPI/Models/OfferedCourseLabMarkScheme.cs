@@ -3,6 +3,10 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>
+/// Database table OfferedCourseLabMarkSchemes: how the lab marks of an offered course are split (quiz,
+/// assignment, lab task, project, attendance, exam).
+/// </summary>
 public class OfferedCourseLabMarkScheme
 {
     [Key]

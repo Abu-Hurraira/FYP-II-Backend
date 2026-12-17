@@ -27,6 +27,9 @@ public class AssessmentFolderSyncService
     private readonly IWebHostEnvironment _environment;
     private readonly string _connectionString;
 
+    /// <summary>
+    /// Keeps the database context, web environment (disk paths) and connection string (for direct SQL).
+    /// </summary>
     public AssessmentFolderSyncService(
         FolderManagementDbContext context,
         IWebHostEnvironment environment)
@@ -37,9 +40,14 @@ public class AssessmentFolderSyncService
             ?? throw new InvalidOperationException("Database connection string not found.");
     }
 
+    /// <summary>How many final papers a course needs: 2 (theory + lab) with a lab, else 1.</summary>
     public static int GetRequiredFinalCount(bool hasLab) =>
         hasLab ? RequiredFinalLabCount : RequiredFinalCount;
 
+    /// <summary>
+    /// Default title of a final paper: "Final Theory"/"Final Lab" for lab courses, else the single final
+    /// title.
+    /// </summary>
     public static string GetFinalTitle(int assessmentNo, bool hasLab)
     {
         if (!hasLab)
@@ -50,6 +58,9 @@ public class AssessmentFolderSyncService
         return assessmentNo == 2 ? FinalLabTitle : FinalTheoryTitle;
     }
 
+    /// <summary>
+    /// How many assessments of a type every course must have (quizzes, assignments, mid, finals).
+    /// </summary>
     public static int GetRequiredTemplateCount(string assessmentTypeName, bool hasLab = false)
     {
         return assessmentTypeName switch
@@ -62,6 +73,7 @@ public class AssessmentFolderSyncService
         };
     }
 
+    /// <summary>True when this numbered assessment is one of the required ones (e.g. quiz 1-8).</summary>
     public static bool IsRequiredTemplate(string assessmentTypeName, int? assessmentNo, bool hasLab = false)
     {
         if (assessmentNo is null or <= 0)
@@ -72,6 +84,9 @@ public class AssessmentFolderSyncService
         return assessmentNo.Value <= GetRequiredTemplateCount(assessmentTypeName, hasLab);
     }
 
+    /// <summary>
+    /// Folder file category for an assessment type's question paper (e.g. "Quiz Question").
+    /// </summary>
     public static string GetQuestionFileCategory(string assessmentTypeName)
     {
         return assessmentTypeName switch
@@ -83,6 +98,10 @@ public class AssessmentFolderSyncService
         };
     }
 
+    /// <summary>
+    /// Creates the required empty assessments of a course (numbered quizzes, assignments, mid and finals)
+    /// when they are missing.
+    /// </summary>
     public async Task EnsureDefaultTemplatesAsync(int offeredCourseId, int createdByUserId)
     {
         var types = await _context.AssessmentTypes.AsNoTracking().ToListAsync();
@@ -148,6 +167,7 @@ public class AssessmentFolderSyncService
             hasLab);
     }
 
+    /// <summary>True when the course has lab credit hours.</summary>
     public async Task<bool> CourseHasLabAsync(int offeredCourseId)
     {
         var hours = await (
@@ -159,6 +179,10 @@ public class AssessmentFolderSyncService
         return (hours ?? 0) > 0;
     }
 
+    /// <summary>
+    /// Fixes the default titles and numbers of mid and final papers (e.g. "Mid Exams", "Final Theory"/"Final
+    /// Lab").
+    /// </summary>
     private async Task NormalizeExamDefaultsAsync(
         int offeredCourseId,
         int? midTypeId,
@@ -199,6 +223,7 @@ public class AssessmentFolderSyncService
         }
     }
 
+    /// <summary>Adds missing numbered assessments of one type up to the required count.</summary>
     private async Task EnsureNumberedTemplatesAsync(
         int offeredCourseId,
         int assessmentTypeId,
@@ -283,6 +308,7 @@ public class AssessmentFolderSyncService
         }
     }
 
+    /// <summary>True when a title is the old automatic form like "Quiz 3" (safe to rename).</summary>
     private static bool IsLegacyNumberedTitle(string title, string typePrefix, int assessmentNo)
     {
         if (string.IsNullOrWhiteSpace(title))
@@ -294,6 +320,9 @@ public class AssessmentFolderSyncService
             || string.Equals(title, $"{typePrefix}{assessmentNo}", StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// Writes (or replaces) the question paper files of every assessment of the course in the course folder.
+    /// </summary>
     public async Task PublishQuestionPdfsForCourseAsync(int offeredCourseId, int teacherUserId)
     {
         var assessmentIds = await _context.Assessments
@@ -513,6 +542,9 @@ public class AssessmentFolderSyncService
         await _context.SaveChangesAsync();
     }
 
+    /// <summary>
+    /// Turns an assessment's questions (and parts) into exam paper questions with CLO and marks.
+    /// </summary>
     private static List<ExamPaperWordGenerator.ExamQuestion> BuildExamQuestions(Assessment assessment)
     {
         ExamPaperWordGenerator.ExamQuestion Map(AssessmentQuestion question)
@@ -559,6 +591,9 @@ public class AssessmentFolderSyncService
             .ToList();
     }
 
+    /// <summary>
+    /// Reads an exam logo image from wwwroot/exam-assets (or the project folder), or null.
+    /// </summary>
     private byte[]? ReadExamLogo(string fileName)
     {
         var webRoot = string.IsNullOrWhiteSpace(_environment.WebRootPath)
@@ -575,6 +610,9 @@ public class AssessmentFolderSyncService
         return path == null ? null : File.ReadAllBytes(path);
     }
 
+    /// <summary>
+    /// Makes an exam file name safe for disk (bad characters replaced, spaces collapsed).
+    /// </summary>
     private static string SanitizeExamFileName(string fileName)
     {
         foreach (var invalid in Path.GetInvalidFileNameChars())
@@ -586,6 +624,7 @@ public class AssessmentFolderSyncService
         return string.IsNullOrWhiteSpace(fileName) ? "Exam.pdf" : fileName;
     }
 
+    /// <summary>CLO codes of a question as text, e.g. "CLO1, CLO2".</summary>
     private static string FormatQuestionClos(IEnumerable<AssessmentQuestionClomapping> mappings)
     {
         var parts = (mappings ?? Array.Empty<AssessmentQuestionClomapping>())
@@ -609,6 +648,10 @@ public class AssessmentFolderSyncService
         return parts.Count == 0 ? "—" : string.Join(", ", parts);
     }
 
+    /// <summary>
+    /// True when the teacher uploaded their own question paper (not one the system published), so it must not
+    /// be overwritten.
+    /// </summary>
     private async Task<bool> HasTeacherUploadedQuestionPaperAsync(int assessmentId)
     {
         var remarks = await (
@@ -622,6 +665,7 @@ public class AssessmentFolderSyncService
             && r.IndexOf(FolderAutoContentService.PublishedRemark, StringComparison.OrdinalIgnoreCase) < 0);
     }
 
+    /// <summary>Turns an assessment's questions (and parts) into assignment/quiz paper blocks.</summary>
     private static List<AssignmentWordGenerator.QuestionBlock> BuildAssignmentQuestions(Assessment assessment)
     {
         AssignmentWordGenerator.QuestionBlock Map(AssessmentQuestion question)
@@ -667,6 +711,9 @@ public class AssessmentFolderSyncService
             .ToList();
     }
 
+    /// <summary>
+    /// Builds a simple question paper PDF (title, number, due date, total marks and questions).
+    /// </summary>
     private static byte[] BuildQuestionPaperPdf(Assessment assessment, string title)
     {
         var meta = new List<(string Label, string Value)>
@@ -727,6 +774,9 @@ public class AssessmentFolderSyncService
         return StructuredPdfGenerator.GenerateQuestionPaper(title, meta, questions);
     }
 
+    /// <summary>
+    /// Makes sure a bucket folder (e.g. Quiz) exists inside a template folder and returns it.
+    /// </summary>
     public async Task<(int DirectoryId, string DirectoryPath)> EnsureBucketDirectoryAsync(
         int offeredCourseId,
         int teacherUserId,
@@ -765,6 +815,9 @@ public class AssessmentFolderSyncService
             AssessmentFolderLayout.SampleStagingFolderName);
     }
 
+    /// <summary>
+    /// Makes sure all bucket folders exist inside an assessment template folder (g, h, i).
+    /// </summary>
     public async Task EnsureAssessmentBucketsAsync(
         int offeredCourseId,
         int teacherUserId,
@@ -781,6 +834,9 @@ public class AssessmentFolderSyncService
         }
     }
 
+    /// <summary>
+    /// Makes sure the template folder (e.g. g) exists in the course folder and returns it.
+    /// </summary>
     private async Task<(int DirectoryId, string DirectoryPath)> EnsureTemplateDirectoryAsync(
         int offeredCourseId,
         int teacherUserId,
@@ -885,6 +941,7 @@ public class AssessmentFolderSyncService
         return (parentId, parentPath);
     }
 
+    /// <summary>Makes sure a child folder exists on disk and in the database and returns it.</summary>
     private async Task<(int DirectoryId, string DirectoryPath)> EnsureChildDirectoryAsync(
         SqlConnection connection,
         int parentDirectoryId,
@@ -951,6 +1008,9 @@ public class AssessmentFolderSyncService
         return (childId, relativeDirectoryPath);
     }
 
+    /// <summary>
+    /// Makes sure the course folder of the offered course exists and returns its id and root path.
+    /// </summary>
     private async Task<(int CourseFolderId, string RootFolderPath)> EnsureCourseFolderAsync(
         int offeredCourseId,
         int teacherUserId)
@@ -1026,6 +1086,7 @@ public class AssessmentFolderSyncService
         return (courseFolderId, relativeRootPath);
     }
 
+    /// <summary>Deletes a folder file row and its assessment links from the database.</summary>
     private static async Task DeleteCourseFolderFileAsync(SqlConnection connection, int fileId)
     {
         var delete = new SqlCommand(@"
@@ -1036,6 +1097,7 @@ public class AssessmentFolderSyncService
         await delete.ExecuteNonQueryAsync();
     }
 
+    /// <summary>Deletes all folder file rows (and assessment links) stored at a path.</summary>
     private static async Task DeleteFilesByPathAsync(SqlConnection connection, string relativeFilePath)
     {
         var delete = new SqlCommand(@"
@@ -1048,6 +1110,9 @@ public class AssessmentFolderSyncService
         await delete.ExecuteNonQueryAsync();
     }
 
+    /// <summary>
+    /// Completed vs required count per assessment type of a course (for the teacher's course menu).
+    /// </summary>
     public async Task<List<AssessmentTypeProgressDto>> GetAssessmentTypeProgressAsync(int offeredCourseId)
     {
         var hasLab = await CourseHasLabAsync(offeredCourseId);
@@ -1141,9 +1206,11 @@ public class AssessmentFolderSyncService
         return result;
     }
 
+    /// <summary>Full disk path of a stored relative path.</summary>
     private string GetAbsolutePath(string relativePath)
         => FolderStoragePath.Resolve(_environment, relativePath);
 
+    /// <summary>Keeps only letters and digits (bad file name characters removed first).</summary>
     private static string SanitizeCompactName(string value)
     {
         foreach (var invalid in Path.GetInvalidFileNameChars())

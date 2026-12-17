@@ -6,6 +6,10 @@ using WebApplication1.Models.TeacherScaffold;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>
+/// Database table ProgramCourseContentSubmissions: a teacher's submission of course content (CLOs, mappings,
+/// exams ...) for HOD review.
+/// </summary>
 public partial class ProgramCourseContentSubmission
 {
     [Key]

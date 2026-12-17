@@ -3,6 +3,10 @@ using System.Collections.Generic;
 
 namespace WebApplication1.Models.TeacherScaffold;
 
+/// <summary>
+/// Database table Assessments: one assignment, quiz, mid or final paper of an offered course, with its total
+/// marks and setup status.
+/// </summary>
 public partial class Assessment
 {
     public int AssessmentId { get; set; }

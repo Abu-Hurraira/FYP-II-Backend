@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>Database table Roles: user roles (Admin, SectionAdmin, Teacher, HOD, Grader).</summary>
 [Index("RoleName", Name = "UQ__Roles__8A2B616048CEF89B", IsUnique = true)]
 public partial class Role
 {

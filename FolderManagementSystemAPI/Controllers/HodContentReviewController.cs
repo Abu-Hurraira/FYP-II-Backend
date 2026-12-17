@@ -1,3 +1,5 @@
+// API for the HOD to review content teachers submitted (CLOs, weekly content, mappings, papers): queue, details,
+// approve, reject.
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using FolderManagementSystemAPI.Services;
@@ -6,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/HodContentReview.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class HodContentReviewController : ControllerBase
@@ -14,6 +17,7 @@ public class HodContentReviewController : ControllerBase
     private readonly FolderManagementDbContext _context;
     private readonly NotificationService _notificationService;
 
+    /// <summary>Receives the content submission and notification services.</summary>
     public HodContentReviewController(
         ContentSubmissionService contentSubmissionService,
         FolderManagementDbContext context,
@@ -24,6 +28,7 @@ public class HodContentReviewController : ControllerBase
         _notificationService = notificationService;
     }
 
+    /// <summary>GET {hodUserId}/queue: submissions waiting for this HOD's review.</summary>
     [HttpGet("{hodUserId:int}/queue")]
     public async Task<ActionResult<IEnumerable<HodContentReviewItemDto>>> GetReviewQueue(int hodUserId)
     {
@@ -38,6 +43,7 @@ public class HodContentReviewController : ControllerBase
         }
     }
 
+    /// <summary>GET {submissionId}/details: everything in one submission.</summary>
     [HttpGet("{submissionId:int}/details")]
     public async Task<ActionResult<HodContentSubmissionDetailDto>> GetSubmissionDetails(
         int submissionId,
@@ -54,6 +60,7 @@ public class HodContentReviewController : ControllerBase
         }
     }
 
+    /// <summary>POST {submissionId}/approve: approves the submission and notifies the teacher.</summary>
     [HttpPost("{submissionId:int}/approve")]
     public async Task<ActionResult<ReviewContentResultDto>> ApproveSubmission(
         int submissionId,
@@ -71,6 +78,9 @@ public class HodContentReviewController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// POST {submissionId}/reject: rejects the submission with feedback and notifies the teacher.
+    /// </summary>
     [HttpPost("{submissionId:int}/reject")]
     public async Task<ActionResult<ReviewContentResultDto>> RejectSubmission(
         int submissionId,
@@ -88,6 +98,7 @@ public class HodContentReviewController : ControllerBase
         }
     }
 
+    /// <summary>Sends the teacher who submitted a notification about the HOD's decision.</summary>
     private async Task NotifySubmitterAsync(
         int submissionId,
         bool approved,

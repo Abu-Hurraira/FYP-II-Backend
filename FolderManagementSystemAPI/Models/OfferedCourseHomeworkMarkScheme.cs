@@ -3,6 +3,10 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>
+/// Database table OfferedCourseHomeworkMarkSchemes: how the homework marks of an offered course are split
+/// (attendance, quiz, assignment, extras).
+/// </summary>
 public class OfferedCourseHomeworkMarkScheme
 {
     [Key]

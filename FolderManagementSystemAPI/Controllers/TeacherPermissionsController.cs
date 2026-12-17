@@ -1,3 +1,5 @@
+// API used by the HOD to view and change what each teacher may do in a course (manage CLOs, upload weekly
+// content, etc.).
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using FolderManagementSystemAPI.Services;
@@ -6,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/TeacherPermissions.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class TeacherPermissionsController : ControllerBase
@@ -13,6 +16,7 @@ public class TeacherPermissionsController : ControllerBase
     private readonly FolderManagementDbContext _context;
     private readonly TeacherPermissionService _permissionService;
 
+    /// <summary>Receives the database context and the teacher permission service.</summary>
     public TeacherPermissionsController(
         FolderManagementDbContext context,
         TeacherPermissionService permissionService)
@@ -21,6 +25,9 @@ public class TeacherPermissionsController : ControllerBase
         _permissionService = permissionService;
     }
 
+    /// <summary>
+    /// GET courses/{courseId}: teachers of a course grouped with their current permissions.
+    /// </summary>
     [HttpGet("courses/{courseId:int}")]
     public async Task<ActionResult<IEnumerable<HodTeacherPermissionGroupDto>>> GetCoursePermissionGroups(
         int courseId)
@@ -36,6 +43,9 @@ public class TeacherPermissionsController : ControllerBase
         return Ok(groups);
     }
 
+    /// <summary>
+    /// PUT programs/{p}/courses/{c}/teachers/{t}: HOD turns a permission on or off for a teacher.
+    /// </summary>
     [HttpPut("programs/{programId:int}/courses/{courseId:int}/teachers/{teacherUserId:int}")]
     public async Task<ActionResult<UpdateTeacherPermissionResultDto>> UpdateTeacherPermission(
         int programId,

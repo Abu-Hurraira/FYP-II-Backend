@@ -3,6 +3,10 @@ using System.Collections.Generic;
 
 namespace WebApplication1.Models.TeacherScaffold;
 
+/// <summary>
+/// Database table CourseFolderFiles: a file uploaded into a course folder directory, with who uploaded it and
+/// remarks.
+/// </summary>
 public partial class CourseFolderFile
 {
     public int FileId { get; set; }

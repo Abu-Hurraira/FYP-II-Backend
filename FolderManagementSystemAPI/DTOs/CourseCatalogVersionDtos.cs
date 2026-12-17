@@ -1,5 +1,7 @@
+// Data shapes for saved course catalog versions and copying courses from them into a program.
 namespace FolderManagementSystemAPI.DTOs;
 
+/// <summary>One saved course catalog version in the list.</summary>
 public class CourseCatalogVersionListItemDto
 {
     public int CatalogVersionId { get; set; }
@@ -13,6 +15,7 @@ public class CourseCatalogVersionListItemDto
     public bool IsReuse { get; set; }
 }
 
+/// <summary>One course inside a catalog version, and whether the program already has it.</summary>
 public class CourseCatalogVersionItemDto
 {
     public int CatalogVersionItemId { get; set; }
@@ -24,6 +27,7 @@ public class CourseCatalogVersionItemDto
     public bool AlreadyInProgram { get; set; }
 }
 
+/// <summary>A catalog version with all its courses.</summary>
 public class CourseCatalogVersionDetailDto
 {
     public int CatalogVersionId { get; set; }
@@ -37,6 +41,7 @@ public class CourseCatalogVersionDetailDto
     public List<CourseCatalogVersionItemDto> Items { get; set; } = new();
 }
 
+/// <summary>Input: add chosen courses from a catalog version to a program.</summary>
 public class ApplyCourseCatalogVersionDto
 {
     public int TargetProgramId { get; set; }
@@ -44,6 +49,7 @@ public class ApplyCourseCatalogVersionDto
     public List<int>? SelectedItemIds { get; set; }
 }
 
+/// <summary>Result of applying a catalog version.</summary>
 public class ApplyCourseCatalogVersionResultDto
 {
     public int AddedCount { get; set; }
@@ -53,6 +59,7 @@ public class ApplyCourseCatalogVersionResultDto
     public string Message { get; set; } = string.Empty;
 }
 
+/// <summary>One course row stored in a catalog version snapshot.</summary>
 public class CatalogVersionSnapshotItem
 {
     public string CourseCode { get; set; } = string.Empty;
@@ -81,6 +88,7 @@ public class CourseLoadSchemeDto
     public int CourseCount { get; set; }
 }
 
+/// <summary>A course offered in an earlier session that can be copied to a program.</summary>
 public class CourseLoadSchemeCourseDto
 {
     public int CourseId { get; set; }
@@ -91,6 +99,7 @@ public class CourseLoadSchemeCourseDto
     public bool AlreadyInProgram { get; set; }
 }
 
+/// <summary>Courses of an earlier session ("scheme") that can be copied.</summary>
 public class CourseLoadSchemeDetailDto
 {
     public int SessionId { get; set; }
@@ -101,6 +110,7 @@ public class CourseLoadSchemeDetailDto
     public List<CourseLoadSchemeCourseDto> Items { get; set; } = new();
 }
 
+/// <summary>Input: copy the chosen courses into a program.</summary>
 public class ApplyCoursesFromSchemeDto
 {
     public int TargetProgramId { get; set; }

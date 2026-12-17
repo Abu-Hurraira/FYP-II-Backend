@@ -5,6 +5,9 @@ using QuestPDF.Infrastructure;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Builds the FCAR (Faculty Course Assessment Report) PDF with QuestPDF from the report data.
+/// </summary>
 public static class FcarPdfGenerator
 {
     private const string HeaderColor = "#FFF39A";
@@ -15,6 +18,10 @@ public static class FcarPdfGenerator
         QuestPDF.Settings.License = LicenseType.Community;
     }
 
+    /// <summary>
+    /// Returns the PDF bytes: course details, outcomes, CLO-PLO matrix, grades, CLO measurement (EEMU), EPAN
+    /// and narratives.
+    /// </summary>
     public static byte[] Generate(FcarReportDto report)
     {
         return Document.Create(document =>
@@ -58,6 +65,7 @@ public static class FcarPdfGenerator
         }).GeneratePdf();
     }
 
+    /// <summary>Writes the program outcomes (PLO) list.</summary>
     private static void ComposeProgramOutcomes(ColumnDescriptor column, FcarReportDto report)
     {
         var program = string.IsNullOrWhiteSpace(report.ProgramName)
@@ -79,6 +87,7 @@ public static class FcarPdfGenerator
         });
     }
 
+    /// <summary>Writes the CLO x PLO mapping table.</summary>
     private static void ComposeCloPloMatrix(ColumnDescriptor column, FcarReportDto report)
     {
         column.Item().Text("Course Learning Outcomes × Program Learning Outcomes").Bold().FontSize(8);
@@ -107,6 +116,7 @@ public static class FcarPdfGenerator
         });
     }
 
+    /// <summary>Writes the metric goal of each mapped PLO.</summary>
     private static void ComposeMetricGoals(ColumnDescriptor column, FcarReportDto report)
     {
         if (report.MappedPloCodes.Count == 0) return;
@@ -127,6 +137,9 @@ public static class FcarPdfGenerator
         });
     }
 
+    /// <summary>
+    /// Writes the course details table (code, title, section, teacher, session, credit hours).
+    /// </summary>
     private static void ComposeCourseDetails(ColumnDescriptor column, FcarReportDto report)
     {
         column.Item().Table(table =>
@@ -146,6 +159,7 @@ public static class FcarPdfGenerator
         });
     }
 
+    /// <summary>Writes the grade distribution table (F grades excluded from EPAN/EEMU).</summary>
     private static void ComposeGradeDistribution(ColumnDescriptor column, FcarReportDto report)
     {
         column.Item().Text("Grade Distribution (*F Grades are excluded for calculating EPAN and EEMU)").Bold().FontSize(8);
@@ -171,6 +185,7 @@ public static class FcarPdfGenerator
         });
     }
 
+    /// <summary>Writes the catalog description and course modifications.</summary>
     private static void ComposeModifications(ColumnDescriptor column, FcarReportDto report)
     {
         column.Item().Table(table =>
@@ -184,6 +199,9 @@ public static class FcarPdfGenerator
         });
     }
 
+    /// <summary>
+    /// Writes, for every CLO, its assessment items with grade counts, EEMU vector and average.
+    /// </summary>
     private static void ComposeCloAssessments(ColumnDescriptor column, FcarReportDto report)
     {
         column.Item().Text("Course Learning Outcomes — Measurement (EEMU)").Bold().FontSize(8);
@@ -224,6 +242,7 @@ public static class FcarPdfGenerator
         }
     }
 
+    /// <summary>Writes the EPAN roll-up per PLO compared with its goal.</summary>
     private static void ComposeEpan(ColumnDescriptor column, FcarReportDto report)
     {
         column.Item().Text("EPAN Roll-up").Bold().FontSize(8);
@@ -283,6 +302,9 @@ public static class FcarPdfGenerator
         });
     }
 
+    /// <summary>
+    /// Writes the teacher's narrative sections (feedback, reflection, proposed actions).
+    /// </summary>
     private static void ComposeNarratives(ColumnDescriptor column, FcarReportDto report)
     {
         column.Item().Text("Narratives").Bold().FontSize(8);
@@ -300,6 +322,7 @@ public static class FcarPdfGenerator
         });
     }
 
+    /// <summary>Adds a label/value row to a table.</summary>
     private static void DetailRow(TableDescriptor table, string label, string value)
     {
         table.Cell().Element(HeaderCell).Text(label).Bold();
@@ -307,10 +330,13 @@ public static class FcarPdfGenerator
     }
 
     private static string Dash(string? value) => string.IsNullOrWhiteSpace(value) ? "–" : value;
+    /// <summary>Style of a highlighted header cell.</summary>
     private static IContainer HeaderCell(IContainer container) =>
         container.Background(HeaderColor).Border(0.5f).Padding(2);
+    /// <summary>Style of a normal body cell.</summary>
     private static IContainer BodyCell(IContainer container) =>
         container.Border(0.5f).Padding(2);
+    /// <summary>Style of a green "goal met" cell.</summary>
     private static IContainer SuccessCell(IContainer container) =>
         container.Background(SuccessColor).Border(0.5f).Padding(2);
 }

@@ -4,6 +4,10 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>
+/// Database table ContentSubmissionTypes: kinds of teacher content sent to the HOD for review (CLOs, weekly
+/// content, mappings, exam papers).
+/// </summary>
 public partial class ContentSubmissionType
 {
     [Key]

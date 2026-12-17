@@ -3,6 +3,10 @@ using System.Collections.Generic;
 
 namespace WebApplication1.Models.TeacherScaffold;
 
+/// <summary>
+/// Database table AssessmentQuestions: one question (or sub-part, via ParentQuestionId) of an assessment
+/// paper with its marks.
+/// </summary>
 public partial class AssessmentQuestion
 {
     public int QuestionId { get; set; }

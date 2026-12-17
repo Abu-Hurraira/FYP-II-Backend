@@ -1,3 +1,4 @@
+// API for the HOD to review submitted CLOs: pending list, approve, reject.
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using FolderManagementSystemAPI.Services;
@@ -7,6 +8,7 @@ using WebApplication1.Models.TeacherScaffold;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/HodCloReview.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class HodCloReviewController : ControllerBase
@@ -15,6 +17,9 @@ public class HodCloReviewController : ControllerBase
     private readonly ContentSubmissionService _contentSubmissionService;
     private readonly NotificationService _notificationService;
 
+    /// <summary>
+    /// Receives the database context and the content submission and notification services.
+    /// </summary>
     public HodCloReviewController(
         FolderManagementDbContext context,
         ContentSubmissionService contentSubmissionService,
@@ -25,6 +30,7 @@ public class HodCloReviewController : ControllerBase
         _notificationService = notificationService;
     }
 
+    /// <summary>GET pending: CLO submissions waiting for HOD review.</summary>
     [HttpGet("pending")]
     public async Task<IActionResult> GetPending()
     {
@@ -106,6 +112,9 @@ public class HodCloReviewController : ControllerBase
         return Ok(results);
     }
 
+    /// <summary>
+    /// POST program-course/{id}/approve: approves the latest submitted CLOs of the course.
+    /// </summary>
     [HttpPost("program-course/{programCourseId:int}/approve")]
     public async Task<IActionResult> Approve(
         int programCourseId,
@@ -136,6 +145,9 @@ public class HodCloReviewController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// POST program-course/{id}/reject: rejects the latest submitted CLOs (reason required).
+    /// </summary>
     [HttpPost("program-course/{programCourseId:int}/reject")]
     public async Task<IActionResult> Reject(
         int programCourseId,
@@ -177,6 +189,7 @@ public class HodCloReviewController : ControllerBase
         }
     }
 
+    /// <summary>Finds the latest CLO submission of the course that is still pending.</summary>
     private async Task<ProgramCourseContentSubmission?> FindLatestSubmittedClosAsync(int programCourseId)
     {
         await _contentSubmissionService.EnsureContentTypesAsync();
@@ -191,6 +204,7 @@ public class HodCloReviewController : ControllerBase
             select submission).FirstOrDefaultAsync();
     }
 
+    /// <summary>Sends the teacher a notification about the HOD's decision.</summary>
     private async Task NotifySubmitterAsync(
         ProgramCourseContentSubmission submission,
         string title,
@@ -205,6 +219,7 @@ public class HodCloReviewController : ControllerBase
     }
 }
 
+/// <summary>Request body for rejecting CLOs (HOD and reason).</summary>
 public class HodCloRejectDto
 {
     public string? Reason { get; set; }

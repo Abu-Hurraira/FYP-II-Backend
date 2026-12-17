@@ -4,15 +4,18 @@ using WebApplication1.Models.TeacherScaffold;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>Creates in-app notifications for users (shown under the bell icon).</summary>
 public class NotificationService
 {
     private readonly FolderManagementDbContext _context;
 
+    /// <summary>Keeps the database context.</summary>
     public NotificationService(FolderManagementDbContext context)
     {
         _context = context;
     }
 
+    /// <summary>Saves one notification for one user and returns it.</summary>
     public async Task<Notification> CreateAsync(
         int userId,
         string title,
@@ -61,6 +64,7 @@ public class NotificationService
         return notification;
     }
 
+    /// <summary>Sends the same notification to every HOD user.</summary>
     public async Task NotifyHodUsersAsync(
         string title,
         string message,

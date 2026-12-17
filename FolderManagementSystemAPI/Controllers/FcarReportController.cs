@@ -1,20 +1,25 @@
+// API for the FCAR (Faculty Course Assessment Report) of a course section: view, save teacher input, download as
+// PDF.
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Services;
 using Microsoft.AspNetCore.Mvc;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/FcarReport/offered-course/{id}.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class FcarReportController : ControllerBase
 {
     private readonly FcarReportService _fcarService;
 
+    /// <summary>Receives the FCAR report service.</summary>
     public FcarReportController(FcarReportService fcarService)
     {
         _fcarService = fcarService;
     }
 
+    /// <summary>GET offered-course/{id}: the FCAR report data for the section.</summary>
     [HttpGet("offered-course/{offeredCourseId:int}")]
     public async Task<ActionResult<FcarReportDto>> GetFcarReport(int offeredCourseId)
     {
@@ -33,6 +38,7 @@ public class FcarReportController : ControllerBase
         }
     }
 
+    /// <summary>PUT offered-course/{id}/input: saves the teacher's written parts of the FCAR.</summary>
     [HttpPut("offered-course/{offeredCourseId:int}/input")]
     public async Task<ActionResult<FcarReportDto>> SaveInput(
         int offeredCourseId,
@@ -54,6 +60,7 @@ public class FcarReportController : ControllerBase
         }
     }
 
+    /// <summary>GET offered-course/{id}/pdf: downloads the FCAR report as a PDF.</summary>
     [HttpGet("offered-course/{offeredCourseId:int}/pdf")]
     public async Task<IActionResult> DownloadPdf(int offeredCourseId)
     {
@@ -85,6 +92,7 @@ public class FcarReportController : ControllerBase
         }
     }
 
+    /// <summary>Reads the logged-in user's ID from the JWT token.</summary>
     private bool TryGetAuthenticatedUserId(out int userId)
     {
         var value = User.FindFirst(JwtTokenService.UserIdClaim)?.Value;

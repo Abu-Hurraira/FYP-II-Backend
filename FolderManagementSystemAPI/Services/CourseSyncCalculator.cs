@@ -1,7 +1,11 @@
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Compares weekly topic coverage of one section against the other sections of the same course.
+/// </summary>
 public static class CourseSyncCalculator
 {
+    /// <summary>Coverage numbers for one section: total, covered and gap topics.</summary>
     public sealed class SyncMetrics
     {
         public int TotalTopics { get; init; }
@@ -15,6 +19,9 @@ public static class CourseSyncCalculator
         public bool ShowActionButtons { get; init; }
     }
 
+    /// <summary>
+    /// Counts total, covered and gap topics of one section compared with the other sections.
+    /// </summary>
     public static SyncMetrics Compute(
         int offeredCourseId,
         IReadOnlyList<int> leafTopicIds,
@@ -56,6 +63,7 @@ public static class CourseSyncCalculator
         };
     }
 
+    /// <summary>Counts topics other sections have covered but this section has not.</summary>
     public static int CountGapTopics(
         int offeredCourseId,
         IReadOnlyList<int> leafTopicIds,
@@ -91,6 +99,9 @@ public static class CourseSyncCalculator
         return gapCount;
     }
 
+    /// <summary>
+    /// Short coverage label for a section: "No topics", "No progress", "In sync" or "N gaps".
+    /// </summary>
     public static string BuildDeviationLabel(bool hasWeeklyContent, int coveredTopics, int gapTopics)
     {
         if (!hasWeeklyContent)

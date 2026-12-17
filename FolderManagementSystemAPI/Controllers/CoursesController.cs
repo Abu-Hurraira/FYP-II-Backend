@@ -1,4 +1,5 @@
-﻿using ClosedXML.Excel;
+﻿// API to manage the course catalog: list, details, dropdown, create, update, delete and import from Excel/Word.
+using ClosedXML.Excel;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using FolderManagementSystemAPI.Models;
@@ -8,6 +9,7 @@ using WebApplication1.Models.TeacherScaffold;
 
 namespace FolderManagementSystemAPI.Controllers
 {
+    /// <summary>Endpoints under api/Courses.</summary>
     [Route("api/[controller]")]
     [ApiController]
     public class CoursesController : ControllerBase
@@ -15,6 +17,7 @@ namespace FolderManagementSystemAPI.Controllers
         private readonly FolderManagementDbContext _context;
         private readonly CourseCatalogVersionService _catalogVersionService;
 
+        /// <summary>Receives the database context and the services it needs.</summary>
         public CoursesController(
             FolderManagementDbContext context,
             CourseCatalogVersionService catalogVersionService)

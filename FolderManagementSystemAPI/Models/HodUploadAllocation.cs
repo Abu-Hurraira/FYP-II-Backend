@@ -3,6 +3,10 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>
+/// Database table HodUploadAllocations: per offered course, which uploads (CLOs, mappings, mid, final,
+/// folder) the HOD allows that teacher to do.
+/// </summary>
 [Table("HodUploadAllocations")]
 public class HodUploadAllocation
 {

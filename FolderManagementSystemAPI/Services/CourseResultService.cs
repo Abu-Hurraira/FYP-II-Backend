@@ -1,3 +1,6 @@
+// Course results (award list) for one offered course: fixed mark profile by credit hours, homework/lab mark
+// schemes, component marks entry, best-of assignment/quiz selection, grade + quality point calculation and
+// saving the final result grid.
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using FolderManagementSystemAPI.DTOs;
@@ -7,6 +10,10 @@ using WebApplication1.Models.TeacherScaffold;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Builds and saves the final course result for every student in a section (homework + mid + lab + final =
+/// total, then grade and quality points).
+/// </summary>
 public class CourseResultService
 {
     public const string AssignmentType = "Assignment";
@@ -21,6 +28,7 @@ public class CourseResultService
     private readonly TeacherPermissionService _permissionService;
     private readonly AssessmentFolderSyncService _assessmentFolderSync;
 
+    /// <summary>Receives the database context, permission service and assessment sync service.</summary>
     public CourseResultService(
         FolderManagementDbContext context,
         TeacherPermissionService permissionService,
@@ -31,6 +39,10 @@ public class CourseResultService
         _assessmentFolderSync = assessmentFolderSync;
     }
 
+    /// <summary>
+    /// Checks the user may work on this course section (the assigned teacher or any HOD) and returns its
+    /// scope (course, program, session, section info).
+    /// </summary>
     public async Task<(bool Ok, string Message, CloAttainmentService.OfferedCourseScope? Scope)> TryResolveScopeAsync(
         int offeredCourseId,
         int teacherUserId)
@@ -113,6 +125,9 @@ public class CourseResultService
         });
     }
 
+    /// <summary>
+    /// Reads the course's class/lab credit hours and returns the fixed mark split for it.
+    /// </summary>
     public async Task<CourseFixedMarkingDto> GetFixedMarkingAsync(int offeredCourseId)
     {
         var course = await (
@@ -129,6 +144,10 @@ public class CourseResultService
         return BuildFixedMarking(course.ClassCreditHours ?? 0, course.LabCreditHours ?? 0);
     }
 
+    /// <summary>
+    /// Fixed mark split by credit hours: 4 CH with lab = HW 12, Mid 18, Lab 20, Final 30 (80); 3 CH with lab
+    /// = HW 8, Mid 12, Lab 20, Final 20 (60); 3 CH without lab = HW 12, Mid 18, Final 30 (60).
+    /// </summary>
     public static CourseFixedMarkingDto BuildFixedMarking(int classCreditHours, int labCreditHours)
     {
         var hasLab = labCreditHours > 0;
@@ -191,6 +210,10 @@ public class CourseResultService
         };
     }
 
+    /// <summary>
+    /// Checks whether results can be generated: required assessments set up, homework and lab mappings
+    /// complete. Returns blockers, warnings and the current schemes.
+    /// </summary>
     public async Task<CourseResultReadinessDto> GetReadinessAsync(
         CloAttainmentService.OfferedCourseScope scope)
     {
@@ -300,6 +323,9 @@ public class CourseResultService
         };
     }
 
+    /// <summary>
+    /// Saves how many best assignments and best quizzes count toward the result (each must be at least 1).
+    /// </summary>
     public async Task<(bool Ok, string Message, CourseResultSchemeDto? Scheme)> SaveBestOfAsync(
         CloAttainmentService.OfferedCourseScope scope,
         SaveCourseResultBestOfDto dto)
@@ -321,6 +347,10 @@ public class CourseResultService
         return (true, string.Empty, await GetSchemeDtoAsync(scope.OfferedCourseId, fixedMarks));
     }
 
+    /// <summary>
+    /// Returns the lab mark scheme (how the 20 lab marks are split), or an empty scheme when the course has
+    /// no lab.
+    /// </summary>
     public async Task<LabMarkSchemeDto> GetLabSchemeAsync(CloAttainmentService.OfferedCourseScope scope)
     {
         var fixedMarks = await GetFixedMarkingAsync(scope.OfferedCourseId);
@@ -338,6 +368,10 @@ public class CourseResultService
         return await GetLabSchemeDtoAsync(scope.OfferedCourseId);
     }
 
+    /// <summary>
+    /// Validates and saves the lab mark scheme; the parts (plus extra items) must not exceed the 20 lab
+    /// marks.
+    /// </summary>
     public async Task<(bool Ok, string Message, LabMarkSchemeDto? Scheme)> SaveLabSchemeAsync(
         CloAttainmentService.OfferedCourseScope scope,
         SaveLabMarkSchemeDto dto)
@@ -393,6 +427,9 @@ public class CourseResultService
         return (true, string.Empty, await GetLabSchemeDtoAsync(scope.OfferedCourseId));
     }
 
+    /// <summary>
+    /// Returns the homework mark scheme (attendance, quiz, assignment and extra items) for this course.
+    /// </summary>
     public async Task<HomeworkMarkSchemeDto> GetHomeworkSchemeAsync(
         CloAttainmentService.OfferedCourseScope scope)
     {
@@ -400,6 +437,9 @@ public class CourseResultService
         return await GetHomeworkSchemeDtoAsync(scope.OfferedCourseId, fixedMarks.HomeworkMarks);
     }
 
+    /// <summary>
+    /// Validates and saves the homework mark scheme; the parts must add up to the fixed homework marks.
+    /// </summary>
     public async Task<(bool Ok, string Message, HomeworkMarkSchemeDto? Scheme)> SaveHomeworkSchemeAsync(
         CloAttainmentService.OfferedCourseScope scope,
         SaveHomeworkMarkSchemeDto dto)
@@ -441,6 +481,10 @@ public class CourseResultService
             await GetHomeworkSchemeDtoAsync(scope.OfferedCourseId, fixedMarks.HomeworkMarks));
     }
 
+    /// <summary>
+    /// Generates the results: rebuilds the grid, deletes old saved results/selections, then saves each
+    /// student's result and which assignments/quizzes were counted.
+    /// </summary>
     public async Task<(bool Ok, string Message, CourseResultGridDto? Grid)> GenerateAsync(
         CloAttainmentService.OfferedCourseScope scope,
         int teacherUserId)
@@ -569,6 +613,9 @@ public class CourseResultService
         }
     }
 
+    /// <summary>
+    /// Loads the saved results for this section as a grid (with the counted assignments/quizzes per student).
+    /// </summary>
     public async Task<CourseResultGridDto> GetResultsAsync(CloAttainmentService.OfferedCourseScope scope)
     {
         var fixedMarks = await GetFixedMarkingAsync(scope.OfferedCourseId);
@@ -662,6 +709,10 @@ public class CourseResultService
         };
     }
 
+    /// <summary>
+    /// Calculates every enrolled student's marks: homework (attendance, best-of quizzes/assignments, extras),
+    /// lab, mid, final, total, grade, quality points and total in words.
+    /// </summary>
     private async Task<CourseResultGridDto> BuildGridAsync(
         CloAttainmentService.OfferedCourseScope scope,
         CourseResultReadinessDto readiness)
@@ -817,6 +868,10 @@ public class CourseResultService
         };
     }
 
+    /// <summary>
+    /// Builds the component marks sheet (attendance %, lab task, project and extra columns) with each
+    /// student's saved values.
+    /// </summary>
     public async Task<ComponentMarksSheetDto> GetComponentMarksSheetAsync(
         CloAttainmentService.OfferedCourseScope scope)
     {
@@ -898,6 +953,10 @@ public class CourseResultService
         };
     }
 
+    /// <summary>
+    /// Validates and saves component marks entered by the teacher (enrolled students only, values within
+    /// their max marks).
+    /// </summary>
     public async Task<(bool Ok, string Message, ComponentMarksSheetDto? Sheet)> SaveComponentMarksAsync(
         CloAttainmentService.OfferedCourseScope scope,
         SaveComponentMarksDto dto)
@@ -1037,6 +1096,9 @@ public class CourseResultService
         return (true, "Saved.", await GetComponentMarksSheetAsync(scope));
     }
 
+    /// <summary>
+    /// Lists the required Assignment, Quiz, Mid and Final assessments for the course and how many are set up.
+    /// </summary>
     private async Task<List<CourseResultReadinessGroupDto>> BuildRequiredGroupsAsync(
         int offeredCourseId,
         bool hasLab)
@@ -1081,6 +1143,9 @@ public class CourseResultService
         return groups;
     }
 
+    /// <summary>
+    /// Reads the saved best-of settings for the course (or defaults) together with the fixed marks.
+    /// </summary>
     private async Task<CourseResultSchemeDto> GetSchemeDtoAsync(
         int offeredCourseId,
         CourseFixedMarkingDto fixedMarks)
@@ -1099,6 +1164,9 @@ public class CourseResultService
         };
     }
 
+    /// <summary>
+    /// Reads the saved lab mark scheme and works out assigned/remaining marks out of 20.
+    /// </summary>
     private async Task<LabMarkSchemeDto> GetLabSchemeDtoAsync(int offeredCourseId)
     {
         var row = await _context.OfferedCourseLabMarkSchemes
@@ -1134,6 +1202,9 @@ public class CourseResultService
         };
     }
 
+    /// <summary>
+    /// Reads the saved homework mark scheme and works out assigned/remaining marks against the target.
+    /// </summary>
     private async Task<HomeworkMarkSchemeDto> GetHomeworkSchemeDtoAsync(
         int offeredCourseId,
         decimal targetMarks)
@@ -1165,6 +1236,10 @@ public class CourseResultService
         };
     }
 
+    /// <summary>
+    /// Gets the scheme row for the course (creating it if missing) and keeps its stored totals in sync with
+    /// the fixed profile.
+    /// </summary>
     private async Task<OfferedCourseResultScheme> EnsureSchemeRowAsync(
         int offeredCourseId,
         int teacherUserId,
@@ -1206,6 +1281,10 @@ public class CourseResultService
         return existing;
     }
 
+    /// <summary>
+    /// Picks a student's best N papers by percentage and returns their average % and the chosen assessment
+    /// IDs.
+    /// </summary>
     private static (decimal Percent, List<int> AssessmentIds) BestOf(
         int studentId,
         List<Assessment> papers,
@@ -1232,6 +1311,7 @@ public class CourseResultService
         return (percent, ranked.Select(x => x.AssessmentId).ToList());
     }
 
+    /// <summary>A student's percentage on one paper (obtained / total * 100, clamped to 0-100).</summary>
     private static decimal PaperPercent(
         int studentId,
         Assessment? paper,
@@ -1249,6 +1329,9 @@ public class CourseResultService
         return percent;
     }
 
+    /// <summary>
+    /// A student's attendance percentage from attendance records (present classes / all classes).
+    /// </summary>
     private static decimal AttendancePercent(int studentId, List<AttendanceRecord> records)
     {
         var studentRecords = records.Where(r => r.StudentId == studentId).ToList();
@@ -1261,6 +1344,7 @@ public class CourseResultService
         return (decimal)present / studentRecords.Count * 100m;
     }
 
+    /// <summary>True when an attendance status means present ("Present" or "P").</summary>
     private static bool IsPresent(AttendanceRecord record)
     {
         var status = (record.Status ?? string.Empty).Trim();
@@ -1276,6 +1360,7 @@ public class CourseResultService
 
     private static string ExtraMarkKey(string prefix, string key) => $"{prefix}:{key}";
 
+    /// <summary>Reads the extra items (name + marks) stored as JSON.</summary>
     private static List<MarkSchemeExtraItemDto> ParseExtraItems(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
@@ -1294,9 +1379,13 @@ public class CourseResultService
         }
     }
 
+    /// <summary>Turns the extra items into JSON for saving (null when there are none).</summary>
     private static string? SerializeExtraItems(List<MarkSchemeExtraItemDto> items) =>
         items.Count == 0 ? null : JsonSerializer.Serialize(items, ExtraJsonOptions);
 
+    /// <summary>
+    /// Cleans the extra items: trims names, drops empty/zero ones and gives each a unique key.
+    /// </summary>
     private static List<MarkSchemeExtraItemDto> NormalizeExtraItems(IEnumerable<MarkSchemeExtraItemDto>? items)
     {
         var result = new List<MarkSchemeExtraItemDto>();
@@ -1333,12 +1422,14 @@ public class CourseResultService
         return result;
     }
 
+    /// <summary>Turns a name into a lowercase key like "class-test".</summary>
     private static string Slug(string value)
     {
         var slug = Regex.Replace(value.Trim().ToLowerInvariant(), @"[^a-z0-9]+", "-").Trim('-');
         return string.IsNullOrEmpty(slug) ? "item" : slug;
     }
 
+    /// <summary>Reads the extra marks a student got (stored as JSON key -> marks).</summary>
     private static Dictionary<string, decimal?> ParseExtraMarks(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
@@ -1359,6 +1450,7 @@ public class CourseResultService
         }
     }
 
+    /// <summary>Turns a student's extra marks into JSON, keeping only the known extra columns.</summary>
     private static string? SerializeExtraMarks(
         Dictionary<string, decimal?>? extraObtained,
         List<ComponentMarksExtraColumnDto> columns)
@@ -1382,6 +1474,7 @@ public class CourseResultService
         return clean.Count == 0 ? null : JsonSerializer.Serialize(clean, ExtraJsonOptions);
     }
 
+    /// <summary>Adds up a student's marks for the extra items, each capped at its max marks.</summary>
     private static decimal ExtraContribution(
         IEnumerable<MarkSchemeExtraItemDto> extras,
         Dictionary<string, decimal?> obtained,
@@ -1407,6 +1500,7 @@ public class CourseResultService
         return sum;
     }
 
+    /// <summary>Converts obtained marks to a percentage of the max (capped between 0 and max).</summary>
     private static decimal ObtainedToPercent(decimal? obtained, decimal maxMarks)
     {
         if (maxMarks <= 0 || obtained == null)
@@ -1418,12 +1512,18 @@ public class CourseResultService
         return Round(capped / maxMarks * 100m);
     }
 
+    /// <summary>Converts a percentage to marks out of the given maximum.</summary>
     private static decimal Scale(decimal percent, decimal maxMarks) =>
         Round(percent / 100m * maxMarks);
 
+    /// <summary>Rounds to 2 decimal places.</summary>
     private static decimal Round(decimal value) =>
         Math.Round(value, 2, MidpointRounding.AwayFromZero);
 
+    /// <summary>
+    /// Grade from percentage: A >= 80, B >= 65, C >= 50, D >= 40, else F. GPA rises within each band; quality
+    /// points = GPA * credit hours.
+    /// </summary>
     public static (string Grade, decimal QPoint) CalculateGradeAndQPoint(decimal percentage, int totalCreditHours)
     {
         string grade;
@@ -1459,6 +1559,9 @@ public class CourseResultService
         return (grade, qPoint);
     }
 
+    /// <summary>
+    /// Writes a number from 0-100 in capital words (e.g. 75 -> "SEVENTY-FIVE") for the award list.
+    /// </summary>
     public static string NumberToWords(int number)
     {
         if (number <= 0) return "ZERO";

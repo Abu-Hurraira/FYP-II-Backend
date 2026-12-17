@@ -5,10 +5,15 @@ using System.Xml.Linq;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Reads a question paper file (Word or PDF) and splits it into draft questions, parts, marks and CLO codes.
+/// </summary>
 public static class QuestionPaperParser
 {
+    /// <summary>A draft sub-part of a question, e.g. (a).</summary>
     public sealed record DraftPart(string QuestionNo, string QuestionText, decimal? Marks, List<string> CloCodes);
 
+    /// <summary>A draft question with its text, marks, CLO codes and sub-parts.</summary>
     public sealed record DraftQuestion(
         string QuestionNo,
         string QuestionText,
@@ -16,8 +21,13 @@ public static class QuestionPaperParser
         List<string> CloCodes,
         List<DraftPart> Parts);
 
+    /// <summary>Parse result: a message for the teacher and the draft questions found.</summary>
     public sealed record ParseResult(string Message, List<DraftQuestion> Questions);
 
+    /// <summary>
+    /// Reads the file's text (.docx or .pdf) and splits it into questions; returns a message when nothing
+    /// usable is found.
+    /// </summary>
     public static ParseResult Parse(byte[] bytes, string fileName)
     {
         if (bytes == null || bytes.Length == 0)
@@ -56,6 +66,7 @@ public static class QuestionPaperParser
         return new ParseResult($"Read {questions.Count} question{(questions.Count == 1 ? "" : "s")}. Review CLO mapping before saving.", questions);
     }
 
+    /// <summary>Plain text of a Word file, one line per paragraph.</summary>
     private static string ReadDocxText(byte[] bytes)
     {
         using var stream = new MemoryStream(bytes, writable: false);
@@ -82,6 +93,9 @@ public static class QuestionPaperParser
         return sb.ToString();
     }
 
+    /// <summary>
+    /// Rough plain text of a PDF (text inside its drawing commands); works for simple text PDFs only.
+    /// </summary>
     private static string ReadPdfText(byte[] bytes)
     {
         var raw = Encoding.Latin1.GetString(bytes);
@@ -98,6 +112,9 @@ public static class QuestionPaperParser
         return sb.ToString();
     }
 
+    /// <summary>
+    /// Splits text into questions at lines starting with "Q1", "Question 2", "3." and similar.
+    /// </summary>
     private static List<DraftQuestion> SplitQuestions(string text)
     {
         var cleaned = (text ?? string.Empty).Replace("\r\n", "\n");
@@ -152,6 +169,7 @@ public static class QuestionPaperParser
         return questions;
     }
 
+    /// <summary>Splits a question body into parts at "(a)", "b)" and similar.</summary>
     private static List<DraftPart> SplitParts(string body)
     {
         var chunks = Regex.Split(body, @"(?=\([a-z]\)|(?<=\s)[a-z]\))", RegexOptions.IgnoreCase);
@@ -176,6 +194,9 @@ public static class QuestionPaperParser
         return parts.Count >= 2 ? parts : new List<DraftPart>();
     }
 
+    /// <summary>
+    /// Removes "(10 marks)" and "CLO1" style tags from the text and returns them as marks and CLO codes.
+    /// </summary>
     private static string StripMeta(string text, out decimal? marks, out List<string> clos)
     {
         marks = null;

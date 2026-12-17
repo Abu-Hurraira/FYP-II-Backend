@@ -25,11 +25,18 @@ public static class SectionNameFormatter
         ["BSAI"] = "BSAI",
     };
 
+    /// <summary>
+    /// A section name split into parts, e.g. "BSCS-2A" -> prefix BSCS, semester 2, letter A.
+    /// </summary>
     public sealed record ParsedSection(string CanonicalName, string ProgramPrefix, int Semester, char Letter);
 
+    /// <summary>Upper-cased trimmed text used to compare section names.</summary>
     public static string MatchKey(string? value) =>
         string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim().ToUpperInvariant();
 
+    /// <summary>
+    /// True when the section is section A (A sections hold the default course content).
+    /// </summary>
     public static bool IsSectionA(string? sectionName)
     {
         if (!TryParse(sectionName, preferredProgramCode: null, out var parsed, out _))
@@ -40,6 +47,10 @@ public static class SectionNameFormatter
         return parsed.Letter == 'A';
     }
 
+    /// <summary>
+    /// Reads a section name typed in many ways ("bscs 2 a", "BSCS-2A", "2A") into its parts and standard
+    /// name.
+    /// </summary>
     public static bool TryParse(
         string? raw,
         string? preferredProgramCode,
@@ -89,6 +100,10 @@ public static class SectionNameFormatter
         return true;
     }
 
+    /// <summary>
+    /// Returns the standard section name, or throws with a readable error when the text is not a valid
+    /// section.
+    /// </summary>
     public static string RequireCanonical(string? raw, string? preferredProgramCode)
     {
         if (!TryParse(raw, preferredProgramCode, out var parsed, out var error))
@@ -99,6 +114,10 @@ public static class SectionNameFormatter
         return parsed.CanonicalName;
     }
 
+    /// <summary>
+    /// Chooses the program prefix: the typed prefix (aliases mapped), or the program's own code when they
+    /// match or none was typed.
+    /// </summary>
     private static string ResolvePrefix(string prefix, string preferredProgramCode)
     {
         if (string.IsNullOrWhiteSpace(prefix))
@@ -119,6 +138,7 @@ public static class SectionNameFormatter
         return PrefixAliases.TryGetValue(prefix, out var mapped) ? mapped : prefix;
     }
 
+    /// <summary>True when two program prefixes are the same or aliases of each other.</summary>
     private static bool PrefixesMatch(string left, string right)
     {
         if (string.Equals(left, right, StringComparison.OrdinalIgnoreCase))
@@ -131,6 +151,7 @@ public static class SectionNameFormatter
         return string.Equals(leftCanon, rightCanon, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>Keeps only capital letters and digits.</summary>
     private static string Compact(string value)
     {
         var chars = value.Trim().ToUpperInvariant()

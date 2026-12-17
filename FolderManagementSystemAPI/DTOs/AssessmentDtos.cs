@@ -1,5 +1,11 @@
+// Data shapes sent to and returned by the Assessments API: papers, questions, their CLO mappings, linked files
+// and "load from earlier session".
 namespace FolderManagementSystemAPI.DTOs;
 
+/// <summary>
+/// One assessment in a course's assessment list (type, number, marks, question count, setup and approval
+/// status).
+/// </summary>
 public class AssessmentListItemDto
 {
     /// <summary>Mid / Final only: HOD review state of the exam paper (Draft, PendingReview, Approved, Rejected).</summary>
@@ -32,6 +38,10 @@ public class AssessmentListItemDto
     public List<string> CloCodes { get; set; } = new();
 }
 
+/// <summary>
+/// A CLO mapped to a question: coverage % of the CLO's bucket for this assessment type, plus the CLO-Task
+/// design share.
+/// </summary>
 public class AssessmentQuestionCloDto
 {
     public int CloId { get; set; }
@@ -44,6 +54,7 @@ public class AssessmentQuestionCloDto
     public decimal EffectiveCloPercent { get; set; }
 }
 
+/// <summary>Input: a CLO and coverage % to map to a question.</summary>
 public class AssessmentQuestionCloInputDto
 {
     public int CloId { get; set; }
@@ -51,6 +62,9 @@ public class AssessmentQuestionCloInputDto
     public decimal Percentage { get; set; }
 }
 
+/// <summary>
+/// One question (or sub-part) with marks and its CLO mappings; Parts holds its sub-questions.
+/// </summary>
 public class AssessmentQuestionDto
 {
     public int QuestionId { get; set; }
@@ -64,6 +78,10 @@ public class AssessmentQuestionDto
     public List<AssessmentQuestionDto> Parts { get; set; } = new();
 }
 
+/// <summary>
+/// Full assessment detail: questions plus the linked question paper, solution and best/average/worst sample
+/// files.
+/// </summary>
 public class AssessmentDetailDto : AssessmentListItemDto
 {
     public List<AssessmentQuestionDto> Questions { get; set; } = new();
@@ -75,6 +93,9 @@ public class AssessmentDetailDto : AssessmentListItemDto
     public int SampleUploadCount { get; set; }
 }
 
+/// <summary>
+/// A course folder file linked to an assessment, with its purpose and download link.
+/// </summary>
 public class AssessmentLinkedFileDto
 {
     public int AssessmentFileId { get; set; }
@@ -85,6 +106,7 @@ public class AssessmentLinkedFileDto
     public string DownloadUrl { get; set; } = string.Empty;
 }
 
+/// <summary>Input: one question when creating an assessment together with its questions.</summary>
 public class CreateAssessmentQuestionDto
 {
     public string QuestionNo { get; set; } = string.Empty;
@@ -94,6 +116,9 @@ public class CreateAssessmentQuestionDto
     public List<AssessmentQuestionCloInputDto> CloMappings { get; set; } = new();
 }
 
+/// <summary>
+/// Input: add a question (or sub-part when ParentQuestionId is set) to an assessment.
+/// </summary>
 public class AddAssessmentQuestionDto
 {
     public int TeacherUserId { get; set; }
@@ -105,6 +130,7 @@ public class AddAssessmentQuestionDto
     public List<AssessmentQuestionCloInputDto> CloMappings { get; set; } = new();
 }
 
+/// <summary>Input: edit a question's number, text, marks and CLO mappings.</summary>
 public class UpdateAssessmentQuestionDto
 {
     public int TeacherUserId { get; set; }
@@ -115,6 +141,9 @@ public class UpdateAssessmentQuestionDto
     public List<AssessmentQuestionCloInputDto> CloMappings { get; set; } = new();
 }
 
+/// <summary>
+/// Input: create a new assessment (type, number, title, due date, total marks, optional questions).
+/// </summary>
 public class CreateAssessmentDto
 {
     public int TeacherUserId { get; set; }
@@ -127,6 +156,7 @@ public class CreateAssessmentDto
     public List<CreateAssessmentQuestionDto> Questions { get; set; } = new();
 }
 
+/// <summary>Input: edit an assessment's title, due date and total marks.</summary>
 public class UpdateAssessmentMetaDto
 {
     public int TeacherUserId { get; set; }
@@ -135,11 +165,18 @@ public class UpdateAssessmentMetaDto
     public decimal TotalMarks { get; set; }
 }
 
+/// <summary>
+/// Input: mark an assessment's setup as complete (locks the paper design for marks entry).
+/// </summary>
 public class CompleteAssessmentSetupDto
 {
     public int TeacherUserId { get; set; }
 }
 
+/// <summary>
+/// A CLO that can be mapped on this assessment type, with its design share and how much coverage is
+/// used/remaining.
+/// </summary>
 public class AssessmentAvailableCloDto
 {
     public int CloId { get; set; }
@@ -153,12 +190,16 @@ public class AssessmentAvailableCloDto
     public decimal RemainingLocalPercent { get; set; }
 }
 
+/// <summary>
+/// Result of uploading a file to an assessment: message plus the refreshed assessment.
+/// </summary>
 public class AssessmentFileUploadResultDto
 {
     public string Message { get; set; } = string.Empty;
     public AssessmentDetailDto Assessment { get; set; } = null!;
 }
 
+/// <summary>An earlier session whose assessments can be copied into the current course.</summary>
 public class AssessmentLoadSchemeDto
 {
     public int SessionId { get; set; }
@@ -168,6 +209,9 @@ public class AssessmentLoadSchemeDto
     public int AssessmentCount { get; set; }
 }
 
+/// <summary>
+/// One assessment from an earlier session that can be copied, and whether it already exists now.
+/// </summary>
 public class AssessmentLoadItemDto
 {
     public int AssessmentId { get; set; }
@@ -180,6 +224,7 @@ public class AssessmentLoadItemDto
     public bool AlreadyInCurrent { get; set; }
 }
 
+/// <summary>The copyable assessments of one type from one earlier session.</summary>
 public class AssessmentLoadSchemeDetailDto
 {
     public int SessionId { get; set; }
@@ -188,6 +233,7 @@ public class AssessmentLoadSchemeDetailDto
     public List<AssessmentLoadItemDto> Items { get; set; } = new();
 }
 
+/// <summary>Input: copy the chosen assessments from an earlier session into this course.</summary>
 public class ApplyAssessmentsFromSchemeDto
 {
     public int TeacherUserId { get; set; }
@@ -196,6 +242,9 @@ public class ApplyAssessmentsFromSchemeDto
     public List<int> AssessmentIds { get; set; } = new();
 }
 
+/// <summary>
+/// Result of copying assessments: counts of created, filled, skipped and CLO mappings carried over.
+/// </summary>
 public class ApplyAssessmentsFromSchemeResultDto
 {
     public int CreatedCount { get; set; }
@@ -206,6 +255,9 @@ public class ApplyAssessmentsFromSchemeResultDto
     public string Message { get; set; } = string.Empty;
 }
 
+/// <summary>
+/// Assessment summary of a course: CLO design shares vs covered/remaining % per task type.
+/// </summary>
 public class AssessmentSummaryDto
 {
     public int ProgramCourseId { get; set; }
@@ -219,12 +271,16 @@ public class AssessmentSummaryDto
     public List<AssessmentSummaryRowDto> Rows { get; set; } = new();
 }
 
+/// <summary>
+/// Questions read automatically from an uploaded question paper (Word), for the teacher to confirm.
+/// </summary>
 public class ParsedQuestionPaperDto
 {
     public string Message { get; set; } = string.Empty;
     public List<ParsedQuestionDraftDto> Questions { get; set; } = new();
 }
 
+/// <summary>One draft question read from a question paper file.</summary>
 public class ParsedQuestionDraftDto
 {
     public string QuestionNo { get; set; } = string.Empty;
@@ -234,12 +290,16 @@ public class ParsedQuestionDraftDto
     public List<ParsedQuestionDraftDto> Parts { get; set; } = new();
 }
 
+/// <summary>A CLO column in the assessment summary.</summary>
 public class AssessmentSummaryCloDto
 {
     public int CloId { get; set; }
     public string CloCode { get; set; } = string.Empty;
 }
 
+/// <summary>
+/// One task-type row in the assessment summary with design, completed and remaining % per CLO.
+/// </summary>
 public class AssessmentSummaryRowDto
 {
     public string TaskName { get; set; } = string.Empty;

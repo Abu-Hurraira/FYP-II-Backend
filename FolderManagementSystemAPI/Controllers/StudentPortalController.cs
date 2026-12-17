@@ -31,6 +31,9 @@ public class StudentPortalController : ControllerBase
     private readonly CourseResultService _courseResults;
     private readonly IWebHostEnvironment _environment;
 
+    /// <summary>
+    /// Receives the database context, CLO attainment and course result services, and the environment.
+    /// </summary>
     public StudentPortalController(
         FolderManagementDbContext context,
         CloAttainmentService attainment,
@@ -43,6 +46,9 @@ public class StudentPortalController : ControllerBase
         _environment = environment;
     }
 
+    /// <summary>
+    /// The logged-in student: their login user and all their Students rows (one per program).
+    /// </summary>
     private sealed record StudentContext(User Login, List<Student> Records)
     {
         public List<int> StudentIds => Records.Select(r => r.StudentId).ToList();
@@ -103,6 +109,10 @@ public class StudentPortalController : ControllerBase
     private static Student? RecordForProgram(StudentContext student, int programId) =>
         student.Records.FirstOrDefault(r => r.Section?.Session?.ProgramId == programId) ?? student.Records.FirstOrDefault();
 
+    /// <summary>
+    /// Checks the logged-in student is enrolled in the course; returns the student, the course scope or an
+    /// error.
+    /// </summary>
     private async Task<(StudentContext? Student, CloAttainmentService.OfferedCourseScope? Scope, ActionResult? Error)> ResolveCourseAsync(int offeredCourseId)
     {
         var student = await GetStudentAsync();
@@ -146,6 +156,7 @@ public class StudentPortalController : ControllerBase
             : (false, assessment.DueDate.Value.ToString("yyyy-MM-dd"));
     }
 
+    /// <summary>GET me: the student's profile and enrolled courses.</summary>
     [HttpGet("me")]
     public async Task<IActionResult> GetMe()
     {
@@ -285,6 +296,9 @@ public class StudentPortalController : ControllerBase
         return Ok(new { scope!.CourseCode, scope.CourseTitle, scope.SectionName, Papers = items });
     }
 
+    /// <summary>
+    /// GET papers/{fileId}/download: downloads a question paper once it is available to students.
+    /// </summary>
     [HttpGet("papers/{fileId:int}/download")]
     public async Task<IActionResult> DownloadPaper(int fileId)
     {
@@ -490,12 +504,16 @@ public class StudentPortalController : ControllerBase
         return matrix == null ? NotFound(new { message = "No PLO results found." }) : Ok(matrix);
     }
 
+    /// <summary>Request body for change-password: current and new password.</summary>
     public sealed class ChangePasswordDto
     {
         public string CurrentPassword { get; set; } = string.Empty;
         public string NewPassword { get; set; } = string.Empty;
     }
 
+    /// <summary>
+    /// POST change-password: student changes their password (new one at least 6 characters).
+    /// </summary>
     [HttpPost("change-password")]
     public async Task<IActionResult> ChangePassword(ChangePasswordDto dto)
     {

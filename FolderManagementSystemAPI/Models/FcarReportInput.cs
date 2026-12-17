@@ -3,6 +3,10 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>
+/// Database table FcarReportInputs: text the teacher types for the FCAR (course assessment) report of an
+/// offered course.
+/// </summary>
 [Table("FcarReportInputs")]
 public class FcarReportInput
 {

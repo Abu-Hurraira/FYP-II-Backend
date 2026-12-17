@@ -1,5 +1,9 @@
+// Data shapes for HOD upload allocations: which uploads each section's teacher may do.
 namespace FolderManagementSystemAPI.DTOs;
 
+/// <summary>
+/// Upload permissions of one offered course (CLOs, mappings, mid, final, folder template).
+/// </summary>
 public class HodUploadAllocationFlagsDto
 {
     public bool Clos { get; set; }
@@ -10,11 +14,13 @@ public class HodUploadAllocationFlagsDto
     public bool FolderTemplate { get; set; }
 }
 
+/// <summary>Upload permissions with the offered course they belong to.</summary>
 public class HodUploadAllocationItemDto : HodUploadAllocationFlagsDto
 {
     public int OfferedCourseId { get; set; }
 }
 
+/// <summary>Input: save upload allocations for many offered courses.</summary>
 public class SaveHodUploadAllocationDto
 {
     public int HodUserId { get; set; }

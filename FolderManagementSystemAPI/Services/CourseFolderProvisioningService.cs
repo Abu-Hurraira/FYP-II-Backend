@@ -1,9 +1,14 @@
+// Creates the course ("master") folder of an offered course on disk and in the database, with all template sub-
+// folders, and moves draft uploads into it.
 using FolderManagementSystemAPI.Models;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Basic details of a course folder row (id, offered course, root name and path, status).
+/// </summary>
 public sealed class CourseFolderRecord
 {
     public int CourseFolderId { get; init; }
@@ -23,6 +28,9 @@ public class CourseFolderProvisioningService
     private readonly FolderDraftStorageService _draftStorage;
     private readonly string _connectionString;
 
+    /// <summary>
+    /// Keeps the database context, web environment (disk paths) and draft storage service.
+    /// </summary>
     public CourseFolderProvisioningService(
         FolderManagementDbContext context,
         IWebHostEnvironment environment,
@@ -39,6 +47,10 @@ public class CourseFolderProvisioningService
     // course twice), so two requests could otherwise both create the same master folder and one would fail.
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, SemaphoreSlim> CourseLocks = new();
 
+    /// <summary>
+    /// Returns the course folder, creating it if needed. A per-course lock stops two requests creating it
+    /// twice.
+    /// </summary>
     public async Task<CourseFolderRecord> EnsureMasterFolderAsync(
         int offeredCourseId,
         int teacherUserId,
@@ -56,6 +68,10 @@ public class CourseFolderProvisioningService
         }
     }
 
+    /// <summary>
+    /// The real work of EnsureMasterFolderAsync: reuse the existing folder or create it, add missing template
+    /// sub-folders, and optionally move draft files in.
+    /// </summary>
     private async Task<CourseFolderRecord> EnsureMasterFolderCoreAsync(
         int offeredCourseId,
         int teacherUserId,
@@ -85,6 +101,9 @@ public class CourseFolderProvisioningService
         return created;
     }
 
+    /// <summary>
+    /// The directory (id and path) of one template sub-folder inside a course folder, or null.
+    /// </summary>
     public async Task<(int DirectoryId, string DirectoryPath)?> GetDirectoryForTemplateItemAsync(
         int courseFolderId,
         int templateItemId)
@@ -113,6 +132,9 @@ public class CourseFolderProvisioningService
             Convert.ToString(reader["DirectoryPath"]) ?? string.Empty);
     }
 
+    /// <summary>
+    /// Moves files the teacher uploaded before the folder existed (drafts) into the real folder and database.
+    /// </summary>
     public async Task PromoteDraftFilesAsync(int offeredCourseId, int courseFolderId)
     {
         var manifest = _draftStorage.LoadManifest(offeredCourseId);
@@ -211,6 +233,7 @@ public class CourseFolderProvisioningService
         _draftStorage.Clear(offeredCourseId);
     }
 
+    /// <summary>Reads the course folder row of an offered course, or null.</summary>
     private async Task<CourseFolderRecord?> GetByOfferedCourseAsync(int offeredCourseId)
     {
         await using var connection = new SqlConnection(_connectionString);
@@ -233,6 +256,9 @@ public class CourseFolderProvisioningService
         return Map(reader);
     }
 
+    /// <summary>
+    /// Creates the root folder on disk and its CourseFolders row (named from course, section and session).
+    /// </summary>
     private async Task<CourseFolderRecord> CreateMasterFolderAsync(int offeredCourseId, int teacherUserId)
     {
         var oc = await _context.OfferedCourses
@@ -325,6 +351,10 @@ public class CourseFolderProvisioningService
         };
     }
 
+    /// <summary>
+    /// Makes sure every template sub-folder (and the assessment buckets inside them) exists on disk and in
+    /// the database.
+    /// </summary>
     private async Task EnsureTemplateDirectoriesAsync(CourseFolderRecord folder)
     {
         var templates = await LoadTemplateItemsAsync();
@@ -408,6 +438,9 @@ public class CourseFolderProvisioningService
         }
     }
 
+    /// <summary>
+    /// Makes sure one bucket sub-folder (e.g. Quiz, Assignment) exists under a template folder.
+    /// </summary>
     private async Task EnsureChildBucketAsync(
         SqlConnection connection,
         int courseFolderId,
@@ -456,6 +489,7 @@ public class CourseFolderProvisioningService
         await insertCommand.ExecuteNonQueryAsync();
     }
 
+    /// <summary>Reads the folder template list (id, code, name) in display order.</summary>
     private async Task<List<(int Id, string Code, string Name)>> LoadTemplateItemsAsync()
     {
         var items = new List<(int Id, string Code, string Name)>();
@@ -487,9 +521,11 @@ public class CourseFolderProvisioningService
         return items;
     }
 
+    /// <summary>Full disk path of a stored relative path.</summary>
     private string GetAbsolutePath(string relativePath) =>
         FolderStoragePath.Resolve(_environment, relativePath);
 
+    /// <summary>Turns a database row into a CourseFolderRecord.</summary>
     private static CourseFolderRecord Map(SqlDataReader reader) =>
         new()
         {
@@ -500,6 +536,7 @@ public class CourseFolderProvisioningService
             FolderStatus = Convert.ToString(reader["FolderStatus"]) ?? ""
         };
 
+    /// <summary>Replaces characters not allowed in file names with "-".</summary>
     private static string SanitizeCompactName(string value)
     {
         foreach (var invalid in Path.GetInvalidFileNameChars())

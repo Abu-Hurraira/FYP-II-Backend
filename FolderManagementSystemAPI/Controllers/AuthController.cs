@@ -1,3 +1,5 @@
+// Login API: checks email/ARID + password and returns a JWT token, and lets a person switch between their
+// student and grader accounts.
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using FolderManagementSystemAPI.Services;
@@ -8,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Controllers
 {
+    /// <summary>Endpoints api/Auth/login and api/Auth/switch-role.</summary>
     [Route("api/[controller]")]
     [ApiController]
     public class AuthController : ControllerBase
@@ -17,6 +20,7 @@ namespace FolderManagementSystemAPI.Controllers
         private readonly JwtTokenService _jwtTokenService;
         private readonly StudentAccountService _studentAccounts;
 
+        /// <summary>Receives the database context, token service and other services it needs.</summary>
         public AuthController(
             FolderManagementDbContext context,
             JwtTokenService jwtTokenService,
@@ -118,6 +122,7 @@ namespace FolderManagementSystemAPI.Controllers
             return Ok(await BuildSessionAsync(user, "Login successful."));
         }
 
+        /// <summary>Request body for switch-role: the role to switch to ("Student" or "Grader").</summary>
         public class SwitchRoleDto
         {
             public string Role { get; set; } = string.Empty;

@@ -4,8 +4,12 @@ using System.Text;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Builds the Mid/Final exam question paper Word document with the university header and logos.
+/// </summary>
 public static class ExamPaperWordGenerator
 {
+    /// <summary>One exam question (or sub-part) with CLO and marks.</summary>
     public sealed record ExamQuestion(
         string Number,
         string Text,
@@ -13,6 +17,7 @@ public static class ExamPaperWordGenerator
         string Marks,
         IReadOnlyList<ExamQuestion> Parts);
 
+    /// <summary>Exam header details (course, session, date, duration, total marks ...).</summary>
     public sealed record ExamHeader(
         string CourseTitle,
         string CourseCode,
@@ -23,6 +28,7 @@ public static class ExamPaperWordGenerator
         string TotalMarks,
         string TeacherName);
 
+    /// <summary>Returns the .docx bytes of the exam paper, with optional left/right logos.</summary>
     public static byte[] Generate(
         ExamHeader header,
         IReadOnlyList<ExamQuestion> questions,
@@ -55,6 +61,7 @@ public static class ExamPaperWordGenerator
         return stream.ToArray();
     }
 
+    /// <summary>Writes one XML text part into the .docx zip package.</summary>
     private static void WriteText(ZipArchive zip, string name, string xml)
     {
         var entry = zip.CreateEntry(name, CompressionLevel.Optimal);
@@ -62,6 +69,7 @@ public static class ExamPaperWordGenerator
         writer.Write(xml);
     }
 
+    /// <summary>Writes one binary part (logo image) into the .docx zip package.</summary>
     private static void WriteBinary(ZipArchive zip, string name, byte[] bytes)
     {
         var entry = zip.CreateEntry(name, CompressionLevel.Optimal);
@@ -69,6 +77,7 @@ public static class ExamPaperWordGenerator
         stream.Write(bytes, 0, bytes.Length);
     }
 
+    /// <summary>Builds the main document XML (header with logos, meta rows, question table).</summary>
     private static string BuildDocumentXml(
         ExamHeader header,
         IReadOnlyList<ExamQuestion> questions,
@@ -149,6 +158,7 @@ public static class ExamPaperWordGenerator
         return sb.ToString();
     }
 
+    /// <summary>XML that opens a table of the given width, bordered or not.</summary>
     private static string StartTable(int width, bool bordered = true)
     {
         var borders = bordered
@@ -177,6 +187,7 @@ public static class ExamPaperWordGenerator
             """;
     }
 
+    /// <summary>XML of a cell holding a logo image.</summary>
     private static string LogoCell(string drawingXml, int width) =>
         $"""
         <w:tc>
@@ -194,6 +205,7 @@ public static class ExamPaperWordGenerator
         </w:tc>
         """;
 
+    /// <summary>XML of the cell with the university name and session line.</summary>
     private static string UniversityCell(string sessionLine, int width) =>
         $"""
         <w:tc>
@@ -211,6 +223,7 @@ public static class ExamPaperWordGenerator
         </w:tc>
         """;
 
+    /// <summary>One meta row with two label/value pairs.</summary>
     private static string MetaRow(string l1, string v1, string l2, string v2)
     {
         return "<w:tr>"
@@ -221,6 +234,7 @@ public static class ExamPaperWordGenerator
             + "</w:tr>";
     }
 
+    /// <summary>XML of a grey header cell.</summary>
     private static string HeaderCell(string text, int width) =>
         $"""
         <w:tc>
@@ -233,6 +247,7 @@ public static class ExamPaperWordGenerator
         </w:tc>
         """;
 
+    /// <summary>XML of a bordered cell (bold, underline, alignment).</summary>
     private static string BorderedCell(
         string text,
         int width,
@@ -255,6 +270,7 @@ public static class ExamPaperWordGenerator
             """;
     }
 
+    /// <summary>XML of the cell holding a question's text and its parts.</summary>
     private static string QuestionCell(ExamQuestion question, int width)
     {
         var sb = new StringBuilder();
@@ -295,6 +311,7 @@ public static class ExamPaperWordGenerator
         return sb.ToString();
     }
 
+    /// <summary>Splits text into non-empty lines.</summary>
     private static IEnumerable<string> SplitLines(string text)
     {
         var value = (text ?? string.Empty).Replace("\r\n", "\n").Trim();
@@ -313,6 +330,7 @@ public static class ExamPaperWordGenerator
         }
     }
 
+    /// <summary>XML that places an image inside the document.</summary>
     private static string ImageDrawing(int id, string relId, int emu)
     {
         return $"""
@@ -346,6 +364,7 @@ public static class ExamPaperWordGenerator
             """;
     }
 
+    /// <summary>XML of one formatted paragraph.</summary>
     private static string Paragraph(
         string text,
         bool bold,

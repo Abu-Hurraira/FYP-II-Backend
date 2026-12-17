@@ -8,15 +8,21 @@ using WebApplication1.Models.TeacherScaffold;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Saves snapshots ("versions") of course catalogs after import, and copies courses from versions or earlier
+/// sessions into a program.
+/// </summary>
 public class CourseCatalogVersionService
 {
     private readonly FolderManagementDbContext _context;
 
+    /// <summary>Keeps the database context.</summary>
     public CourseCatalogVersionService(FolderManagementDbContext context)
     {
         _context = context;
     }
 
+    /// <summary>All saved course catalog versions, newest first.</summary>
     public async Task<List<CourseCatalogVersionListItemDto>> ListVersionsAsync()
     {
         return await _context.CourseCatalogVersions
@@ -39,6 +45,9 @@ public class CourseCatalogVersionService
             .ToListAsync();
     }
 
+    /// <summary>
+    /// One saved catalog version with its courses, marking courses the target program already has.
+    /// </summary>
     public async Task<CourseCatalogVersionDetailDto?> GetVersionDetailAsync(
         int catalogVersionId,
         int? targetProgramId)
@@ -181,6 +190,9 @@ public class CourseCatalogVersionService
         return (version, true);
     }
 
+    /// <summary>
+    /// Programs that have offered courses in some session (sources for "load from scheme").
+    /// </summary>
     public async Task<List<CourseLoadSourceProgramDto>> ListSourceProgramsAsync()
     {
         var rows = await (
@@ -209,6 +221,7 @@ public class CourseCatalogVersionService
         return rows;
     }
 
+    /// <summary>Sessions of a program that had offered courses, with course counts.</summary>
     public async Task<List<CourseLoadSchemeDto>> ListSchemesForProgramAsync(int sourceProgramId)
     {
         return await (
@@ -236,6 +249,9 @@ public class CourseCatalogVersionService
         ).ToListAsync();
     }
 
+    /// <summary>
+    /// Courses offered in one earlier session, marking those the target program already has.
+    /// </summary>
     public async Task<CourseLoadSchemeDetailDto?> GetSchemeCoursesAsync(
         int sessionId,
         int? targetProgramId)
@@ -303,6 +319,7 @@ public class CourseCatalogVersionService
         };
     }
 
+    /// <summary>Adds the chosen courses of an earlier session to the target program.</summary>
     public async Task<(bool Ok, string Message, ApplyCourseCatalogVersionResultDto? Result)> ApplyCoursesFromSchemeAsync(
         ApplyCoursesFromSchemeDto dto)
     {
@@ -391,6 +408,9 @@ public class CourseCatalogVersionService
         return (true, result.Message, result);
     }
 
+    /// <summary>
+    /// Adds the chosen courses of a catalog version to the target program (creating missing catalog courses).
+    /// </summary>
     public async Task<(bool Ok, string Message, ApplyCourseCatalogVersionResultDto? Result)> ApplyVersionAsync(
         int catalogVersionId,
         ApplyCourseCatalogVersionDto dto)
@@ -526,6 +546,10 @@ public class CourseCatalogVersionService
         return (true, result.Message, result);
     }
 
+    /// <summary>
+    /// A text key built from all course codes, titles and credit hours, used to tell whether two catalogs are
+    /// identical.
+    /// </summary>
     public static string BuildFingerprint(IEnumerable<CatalogVersionSnapshotItem> items)
     {
         var sb = new StringBuilder();

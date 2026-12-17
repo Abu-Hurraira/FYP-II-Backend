@@ -5,6 +5,10 @@ using WebApplication1.Models.TeacherScaffold;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Marks entry and CLO/PLO attainment for an offered course: marks sheets, CLO-Task design, CLO and PLO
+/// calculation, student PLO results and dashboards.
+/// </summary>
 public class CloAttainmentService
 {
     private readonly FolderManagementDbContext _context;
@@ -12,6 +16,9 @@ public class CloAttainmentService
     private readonly SessionScopeService _sessionScopeService;
     private readonly ContentSubmissionService _contentSubmissionService;
 
+    /// <summary>
+    /// Keeps the database context and the permission, session and content-submission services.
+    /// </summary>
     public CloAttainmentService(
         FolderManagementDbContext context,
         TeacherPermissionService permissionService,
@@ -59,6 +66,10 @@ public class CloAttainmentService
             }).FirstOrDefaultAsync();
     }
 
+    /// <summary>
+    /// Checks that the user (the course's teacher, or any HOD) may work on this offered course and returns
+    /// its scope (course, section, session, program course).
+    /// </summary>
     public async Task<(bool Ok, string Message, OfferedCourseScope? Scope)> TryResolveScopeAsync(
         int offeredCourseId,
         int teacherUserId)
@@ -139,6 +150,7 @@ public class CloAttainmentService
         });
     }
 
+    /// <summary>Students enrolled in the offered course, sorted by ARID number.</summary>
     public async Task<List<CloAttainmentStudentDto>> GetStudentsAsync(OfferedCourseScope scope)
     {
         // Roster = students enrolled in this offered course (StudentOfferedCourses).
@@ -155,6 +167,10 @@ public class CloAttainmentService
             }).ToListAsync();
     }
 
+    /// <summary>
+    /// Builds the marks entry sheet of one assessment: gradable questions (parts when a question has parts)
+    /// and each student's marks.
+    /// </summary>
     public async Task<(bool Ok, string Message, AssessmentMarksSheetDto? Sheet)> GetMarksSheetAsync(
         int assessmentId,
         OfferedCourseScope scope)
@@ -315,6 +331,10 @@ public class CloAttainmentService
         });
     }
 
+    /// <summary>
+    /// Saves question marks for many students, checks them against each question's maximum, and updates each
+    /// student's assessment total.
+    /// </summary>
     public async Task<(bool Ok, string Message)> SaveMarksSheetAsync(
         int assessmentId,
         OfferedCourseScope scope,
@@ -487,6 +507,9 @@ public class CloAttainmentService
         return (true, "Marks saved.");
     }
 
+    /// <summary>
+    /// The approved CLO-Task design grid (assessment type x CLO %) for the course and session.
+    /// </summary>
     public async Task<CloAssessmentDesignDto> GetDesignAsync(OfferedCourseScope scope)
     {
         var clos = await _context.Clos
@@ -569,6 +592,10 @@ public class CloAttainmentService
         };
     }
 
+    /// <summary>
+    /// Editing the design here is switched off: it is done in the CLO-Task mapping screen and needs HOD
+    /// approval.
+    /// </summary>
     public async Task<(bool Ok, string Message, CloAssessmentDesignDto? Design)> SaveDesignCellAsync(
         OfferedCourseScope scope,
         SaveCloAssessmentDesignCellDto dto)
@@ -741,6 +768,7 @@ public class CloAttainmentService
         return cloDto;
     }
 
+    /// <summary>Calculates CLO attainment and then PLO attainment, and returns both.</summary>
     public async Task<SubjectAttainmentBundleDto> CalculateAllAsync(OfferedCourseScope scope, int teacherUserId)
     {
         var clo = await CalculateAsync(scope, teacherUserId);
@@ -889,6 +917,10 @@ public class CloAttainmentService
         };
     }
 
+    /// <summary>
+    /// The saved PLO attainment of the section, with each CLO's contribution rebuilt from the current
+    /// approved mappings.
+    /// </summary>
     public async Task<PloAttainmentResultsDto> GetSavedPloResultsAsync(OfferedCourseScope scope)
     {
         var saved = await _context.PloattainmentResults
@@ -1204,6 +1236,9 @@ public class CloAttainmentService
         };
     }
 
+    /// <summary>
+    /// Attainment dashboard: saved CLO/PLO results, design grid, live attainment cells and progress charts.
+    /// </summary>
     public async Task<SubjectAttainmentDashboardDto> GetDashboardAsync(OfferedCourseScope scope)
     {
         var clo = await GetSavedResultsAsync(scope);
@@ -1484,6 +1519,7 @@ public class CloAttainmentService
         return (cells, warnings);
     }
 
+    /// <summary>The saved CLO attainment of the section with each type's contribution.</summary>
     public async Task<CloAttainmentResultsDto> GetSavedResultsAsync(OfferedCourseScope scope)
     {
         var saved = await _context.CloattainmentResults
@@ -1677,6 +1713,9 @@ public class CloAttainmentService
         return Math.Round(studentPercents.Average(), 2);
     }
 
+    /// <summary>
+    /// One student's local % on one CLO for one assessment type (weighted by question coverage).
+    /// </summary>
     private static decimal? CalculateStudentLocalAttainment(
         List<Assessment> assessments,
         Dictionary<int, decimal> studentMarks,
@@ -1735,6 +1774,7 @@ public class CloAttainmentService
         return Math.Round((obtained / max) * 100m, 2);
     }
 
+    /// <summary>Joins codes as "CLO1, CLO2 and CLO3".</summary>
     private static string FormatCodeList(IReadOnlyList<string> codes)
     {
         if (codes == null || codes.Count == 0)
@@ -1755,6 +1795,7 @@ public class CloAttainmentService
         return $"{string.Join(", ", codes.Take(codes.Count - 1))}, and {codes[^1]}";
     }
 
+    /// <summary>A student's obtained and maximum marks over all questions mapped to one CLO.</summary>
     private static (decimal Obtained, decimal Maximum) SumCloMarks(
         List<Assessment> assessments,
         Dictionary<int, decimal> studentMarks,
@@ -2399,9 +2440,13 @@ public class CloAttainmentService
         };
     }
 
+    /// <summary>Formats a number as a percentage with at most one decimal (e.g. "72.5%").</summary>
     private static string FormatPercent(decimal value) =>
         $"{Math.Round(value, 1).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)}%";
 
+    /// <summary>
+    /// The offered course a request works on, with its course, section, session, program course and teacher.
+    /// </summary>
     public sealed class OfferedCourseScope
     {
         public int OfferedCourseId { get; set; }

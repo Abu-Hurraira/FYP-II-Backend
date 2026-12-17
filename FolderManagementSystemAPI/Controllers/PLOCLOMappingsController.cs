@@ -1,3 +1,4 @@
+// API for CLO-PLO mapping of a course: get the CLO x PLO matrix and save one cell (percentage).
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using FolderManagementSystemAPI.Services;
@@ -7,6 +8,7 @@ using WebApplication1.Models.TeacherScaffold;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/PLOCLOMappings/program-course/{id}.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class PLOCLOMappingsController : ControllerBase
@@ -16,6 +18,9 @@ public class PLOCLOMappingsController : ControllerBase
     private readonly SessionScopeService _sessionScopeService;
     private readonly ContentSubmissionService _contentSubmissionService;
 
+    /// <summary>
+    /// Receives the database context and the permission, session and content submission services.
+    /// </summary>
     public PLOCLOMappingsController(
         FolderManagementDbContext context,
         TeacherPermissionService permissionService,
@@ -28,6 +33,10 @@ public class PLOCLOMappingsController : ControllerBase
         _contentSubmissionService = contentSubmissionService;
     }
 
+    /// <summary>
+    /// GET program-course/{id}/matrix: the CLO x PLO matrix with percentages, statuses and remaining
+    /// capacity.
+    /// </summary>
     [HttpGet("program-course/{programCourseId:int}/matrix")]
     public async Task<ActionResult<CloPloMatrixDto>> GetProgramCourseMatrix(
         int programCourseId,
@@ -155,6 +164,10 @@ public class PLOCLOMappingsController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// PUT program-course/{id}/cell: saves one CLO-PLO percentage (teacher needs CLO-PLO permission; content
+    /// must be editable).
+    /// </summary>
     [HttpPut("program-course/{programCourseId:int}/cell")]
     public async Task<ActionResult<CloPloMatrixDto>> SaveSingleCell(
         int programCourseId,
@@ -310,16 +323,19 @@ public class PLOCLOMappingsController : ControllerBase
             effectiveSessionId);
     }
 
+    /// <summary>Column label for a PLO (its code, or "PLO-n").</summary>
     private static string BuildPloColumnLabel(string ploCode, int index)
     {
         return string.IsNullOrWhiteSpace(ploCode) ? $"PLO-{index + 1}" : ploCode;
     }
 
+    /// <summary>Row label for a CLO (its code, or "CLO-n").</summary>
     private static string BuildCloRowLabel(string cloCode, int index)
     {
         return string.IsNullOrWhiteSpace(cloCode) ? $"CLO-{index + 1}" : cloCode;
     }
 
+    /// <summary>For each PLO: percentage already used by CLOs and how much of 100% remains.</summary>
     private static List<PloRowCapacityDto> BuildPloRowCapacities(
         List<CloPloMatrixColumnDto> plos,
         List<Ploclomapping> mappings)

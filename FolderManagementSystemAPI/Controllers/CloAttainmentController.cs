@@ -1,9 +1,12 @@
+// API for CLO/PLO attainment: marks sheets per assessment, CLO assessment design, calculation, results and
+// dashboards.
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Services;
 using Microsoft.AspNetCore.Mvc;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/CloAttainment.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class CloAttainmentController : ControllerBase
@@ -12,6 +15,7 @@ public class CloAttainmentController : ControllerBase
     private readonly GraderAccessService _graderAccess;
     private readonly CourseResultService _courseResults;
 
+    /// <summary>Receives the CLO attainment and grader access services.</summary>
     public CloAttainmentController(
         CloAttainmentService service,
         GraderAccessService graderAccess,
@@ -22,6 +26,7 @@ public class CloAttainmentController : ControllerBase
         _courseResults = courseResults;
     }
 
+    /// <summary>GET offered-course/{id}/students: students enrolled in the section.</summary>
     [HttpGet("offered-course/{offeredCourseId:int}/students")]
     public async Task<ActionResult<IEnumerable<CloAttainmentStudentDto>>> GetStudents(
         int offeredCourseId,
@@ -36,6 +41,9 @@ public class CloAttainmentController : ControllerBase
         return Ok(await _service.GetStudentsAsync(resolved.Scope));
     }
 
+    /// <summary>
+    /// GET assessments/{id}/marks-sheet: question-wise marks sheet of a paper (graders need the marks task).
+    /// </summary>
     [HttpGet("assessments/{assessmentId:int}/marks-sheet")]
     public async Task<ActionResult<AssessmentMarksSheetDto>> GetMarksSheet(
         int assessmentId,
@@ -62,6 +70,9 @@ public class CloAttainmentController : ControllerBase
         return Ok(sheetResult.Sheet);
     }
 
+    /// <summary>
+    /// PUT assessments/{id}/marks-sheet: saves question-wise marks (graders need the marks task).
+    /// </summary>
     [HttpPut("assessments/{assessmentId:int}/marks-sheet")]
     public async Task<ActionResult<AssessmentMarksSheetDto>> SaveMarksSheet(
         int assessmentId,
@@ -97,6 +108,7 @@ public class CloAttainmentController : ControllerBase
         return Ok(sheetResult.Sheet);
     }
 
+    /// <summary>GET offered-course/{id}/design: the CLO-Task design grid (% of each CLO per assessment type).</summary>
     [HttpGet("offered-course/{offeredCourseId:int}/design")]
     public async Task<ActionResult<CloAssessmentDesignDto>> GetDesign(
         int offeredCourseId,
@@ -111,6 +123,7 @@ public class CloAttainmentController : ControllerBase
         return Ok(await _service.GetDesignAsync(resolved.Scope));
     }
 
+    /// <summary>PUT offered-course/{id}/design/cell: saves one cell (assessment type x CLO %) of the design grid.</summary>
     [HttpPut("offered-course/{offeredCourseId:int}/design/cell")]
     public async Task<ActionResult<CloAssessmentDesignDto>> SaveDesignCell(
         int offeredCourseId,
@@ -131,6 +144,9 @@ public class CloAttainmentController : ControllerBase
         return Ok(save.Design);
     }
 
+    /// <summary>
+    /// POST offered-course/{id}/calculate: calculates CLO and PLO attainment for the section.
+    /// </summary>
     [HttpPost("offered-course/{offeredCourseId:int}/calculate")]
     public async Task<ActionResult<SubjectAttainmentBundleDto>> Calculate(
         int offeredCourseId,
@@ -146,6 +162,7 @@ public class CloAttainmentController : ControllerBase
         return Ok(bundle);
     }
 
+    /// <summary>GET offered-course/{id}/results: CLO attainment results per student.</summary>
     [HttpGet("offered-course/{offeredCourseId:int}/results")]
     public async Task<ActionResult<CloAttainmentResultsDto>> GetResults(
         int offeredCourseId,
@@ -160,6 +177,7 @@ public class CloAttainmentController : ControllerBase
         return Ok(await _service.GetSavedResultsAsync(resolved.Scope));
     }
 
+    /// <summary>GET offered-course/{id}/plo-results: PLO attainment results.</summary>
     [HttpGet("offered-course/{offeredCourseId:int}/plo-results")]
     public async Task<ActionResult<PloAttainmentResultsDto>> GetPloResults(
         int offeredCourseId,
@@ -174,6 +192,7 @@ public class CloAttainmentController : ControllerBase
         return Ok(await _service.GetSavedPloResultsAsync(resolved.Scope));
     }
 
+    /// <summary>GET offered-course/{id}/dashboard: attainment summary for charts.</summary>
     [HttpGet("offered-course/{offeredCourseId:int}/dashboard")]
     public async Task<ActionResult<SubjectAttainmentDashboardDto>> GetDashboard(
         int offeredCourseId,
@@ -205,6 +224,9 @@ public class CloAttainmentController : ControllerBase
         return Ok(await _service.GetAssessmentFolderOverviewAsync(resolved.Scope));
     }
 
+    /// <summary>
+    /// GET offered-course/{id}/student-plo-results: each student's PLO results in this course.
+    /// </summary>
     [HttpGet("offered-course/{offeredCourseId:int}/student-plo-results")]
     public async Task<ActionResult<StudentPloResultsDto>> GetStudentPloResults(
         int offeredCourseId,
@@ -219,6 +241,9 @@ public class CloAttainmentController : ControllerBase
         return Ok(await _service.GetStudentPloResultsAsync(resolved.Scope));
     }
 
+    /// <summary>
+    /// GET program/{p}/student/{s}/plo-summary: a student's PLO summary across the whole program.
+    /// </summary>
     [HttpGet("program/{programId:int}/student/{studentId:int}/plo-summary")]
     public async Task<ActionResult<StudentProgramPloSummaryDto>> GetStudentProgramPloSummary(
         int programId,
@@ -247,6 +272,10 @@ public class CloAttainmentController : ControllerBase
     }
 
 
+    /// <summary>
+    /// For graders: refuses unless entering marks for this paper is assigned to them (returns null when
+    /// allowed).
+    /// </summary>
     private async Task<ActionResult?> DenyGraderUnlessMarksAsync(int offeredCourseId, int assessmentId)
     {
         if (!GraderAccessService.IsGrader(User))

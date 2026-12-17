@@ -6,6 +6,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>
+/// Database table AcademicPrograms: a degree program (e.g. BSCS Computer Science). Most data (courses, PLOs,
+/// PEOs, sessions) belongs to a program.
+/// </summary>
 public partial class AcademicProgram
 {
     [Key]

@@ -1,5 +1,8 @@
 ﻿namespace FolderManagementSystemAPI.DTOs;
 
+/// <summary>
+/// Result of importing offered courses from a file: sections and offerings created or updated, errors.
+/// </summary>
 public class ImportOfferedCoursesResultDto
 {
     public string Message { get; set; } = string.Empty;

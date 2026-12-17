@@ -1,16 +1,19 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿// API to manage academic programs (e.g. BSCS, BSSE): list, details, dropdown, create, update, delete.
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 
 namespace FolderManagementSystemAPI.Controllers
 {
+    /// <summary>CRUD endpoints under api/AcademicPrograms.</summary>
     [Route("api/[controller]")]
     [ApiController]
     public class AcademicProgramsController : ControllerBase
     {
         private readonly FolderManagementDbContext _context;
 
+        /// <summary>Receives the database context.</summary>
         public AcademicProgramsController(FolderManagementDbContext context)
         {
             _context = context;

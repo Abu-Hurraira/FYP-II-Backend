@@ -1,5 +1,6 @@
 ﻿namespace FolderManagementSystemAPI.DTOs
 {
+    /// <summary>Input: create a section in a session.</summary>
     public class CreateSectionDto
     {
         public int SessionId { get; set; }

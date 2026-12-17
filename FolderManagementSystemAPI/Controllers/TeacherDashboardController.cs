@@ -1,3 +1,4 @@
+// API for the teacher dashboard: the teacher's courses and programs, and the menu of one course section.
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using FolderManagementSystemAPI.Services;
@@ -7,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/TeacherDashboard used by the teacher's home screen.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class TeacherDashboardController : ControllerBase

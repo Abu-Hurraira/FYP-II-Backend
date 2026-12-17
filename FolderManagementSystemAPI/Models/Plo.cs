@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>Database table PLOs: a Program Learning Outcome of a program.</summary>
 [Table("PLOs")]
 public partial class Plo
 {

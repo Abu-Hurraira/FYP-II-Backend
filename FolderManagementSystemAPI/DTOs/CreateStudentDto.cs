@@ -1,5 +1,6 @@
 ﻿namespace FolderManagementSystemAPI.DTOs
 {
+    /// <summary>Input: add a student to a section (and optionally enroll in an offered course).</summary>
     public class CreateStudentDto
     {
         public int SectionId { get; set; }

@@ -1,5 +1,9 @@
+// Data shapes for teacher permissions that the HOD grants per course.
 namespace FolderManagementSystemAPI.DTOs;
 
+/// <summary>
+/// Which actions a teacher may do on a course (CLOs, weekly content, exams, mappings).
+/// </summary>
 public class TeacherPermissionFlagsDto
 {
     public bool CanManageClos { get; set; }
@@ -27,6 +31,7 @@ public class TeacherPermissionFlagsDto
     }
 }
 
+/// <summary>One teacher/section row in the HOD permission screen.</summary>
 public class HodTeacherPermissionRowDto
 {
     public int TeacherUserId { get; set; }
@@ -58,6 +63,7 @@ public class HodTeacherPermissionRowDto
     }
 }
 
+/// <summary>All teachers of one course in the HOD permission screen.</summary>
 public class HodTeacherPermissionGroupDto
 {
     public int ProgramId { get; set; }
@@ -69,6 +75,7 @@ public class HodTeacherPermissionGroupDto
     public List<HodTeacherPermissionRowDto> Teachers { get; set; } = new();
 }
 
+/// <summary>Input: HOD turns one permission on or off.</summary>
 public class UpdateTeacherPermissionDto
 {
     public int HodUserId { get; set; }

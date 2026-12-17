@@ -1,5 +1,7 @@
+// Data shapes for the Course-PLO mapping (which courses contribute how much to each PLO).
 namespace FolderManagementSystemAPI.DTOs;
 
+/// <summary>A course of the program with how many PLOs it maps to and its total %.</summary>
 public class ProgramCourseMappingListItemDto
 {
     public int ProgramCourseId { get; set; }
@@ -13,11 +15,13 @@ public class ProgramCourseMappingListItemDto
     public bool IsComplete { get; set; }
 }
 
+/// <summary>Input: add a course to the program.</summary>
 public class AddProgramCourseDto
 {
     public int CourseId { get; set; }
 }
 
+/// <summary>One PLO of a course with its mapping %.</summary>
 public class ProgramCoursePloMappingItemDto
 {
     public int? MappingId { get; set; }
@@ -28,6 +32,7 @@ public class ProgramCoursePloMappingItemDto
     public bool IsMapped { get; set; }
 }
 
+/// <summary>All PLO mappings of one course.</summary>
 public class ProgramCoursePloMappingGridDto
 {
     public int ProgramCourseId { get; set; }
@@ -41,18 +46,21 @@ public class ProgramCoursePloMappingGridDto
     public List<ProgramCoursePloMappingItemDto> Plos { get; set; } = new();
 }
 
+/// <summary>Input: one PLO % for a course.</summary>
 public class SaveProgramCoursePloMappingItemDto
 {
     public int PloId { get; set; }
     public decimal? Percentage { get; set; }
 }
 
+/// <summary>Input: save all PLO % of a course.</summary>
 public class SaveProgramCoursePloMappingsDto
 {
     public int MappedByUserId { get; set; }
     public List<SaveProgramCoursePloMappingItemDto> Mappings { get; set; } = new();
 }
 
+/// <summary>A PLO column of the program Course-PLO matrix.</summary>
 public class ProgramPloMatrixColumnDto
 {
     public int PloId { get; set; }
@@ -61,6 +69,7 @@ public class ProgramPloMatrixColumnDto
     public string PloDescription { get; set; } = string.Empty;
 }
 
+/// <summary>One course x PLO cell and its %.</summary>
 public class ProgramPloMatrixCellDto
 {
     public int PloId { get; set; }
@@ -68,6 +77,7 @@ public class ProgramPloMatrixCellDto
     public decimal? Percentage { get; set; }
 }
 
+/// <summary>One course row of the program Course-PLO matrix.</summary>
 public class ProgramPloMatrixRowDto
 {
     public int ProgramCourseId { get; set; }
@@ -80,6 +90,7 @@ public class ProgramPloMatrixRowDto
     public List<ProgramPloMatrixCellDto> Cells { get; set; } = new();
 }
 
+/// <summary>The whole Course-PLO matrix of a program with PLO column capacities.</summary>
 public class ProgramPloMatrixDto
 {
     public int ProgramId { get; set; }
@@ -89,6 +100,7 @@ public class ProgramPloMatrixDto
     public List<PloColumnCapacityDto> PloColumnCapacities { get; set; } = new();
 }
 
+/// <summary>Input: one course x PLO cell.</summary>
 public class SaveProgramPloMatrixCellDto
 {
     public int ProgramCourseId { get; set; }
@@ -96,12 +108,14 @@ public class SaveProgramPloMatrixCellDto
     public decimal? Percentage { get; set; }
 }
 
+/// <summary>Input: save many Course-PLO cells.</summary>
 public class SaveProgramPloMatrixDto
 {
     public int MappedByUserId { get; set; }
     public List<SaveProgramPloMatrixCellDto> Cells { get; set; } = new();
 }
 
+/// <summary>How much of a PLO is used across courses and how much is left (max 100%).</summary>
 public class PloColumnCapacityDto
 {
     public int PloId { get; set; }
@@ -109,6 +123,7 @@ public class PloColumnCapacityDto
     public decimal RemainingPercentage { get; set; }
 }
 
+/// <summary>Input: save one Course-PLO cell.</summary>
 public class SaveProgramPloSingleCellDto
 {
     public int MappedByUserId { get; set; }

@@ -1,3 +1,5 @@
+// API for the teacher's course folder: view folders and files, upload/download/delete files, custom folders,
+// auto-publish course data, and submit the folder to the HOD.
 using System.IO.Compression;
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
@@ -8,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/TeacherSubmission.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class TeacherSubmissionController : ControllerBase
@@ -23,6 +26,10 @@ public class TeacherSubmissionController : ControllerBase
     private readonly AssessmentFolderSyncService _assessmentFolderSync;
     private readonly NotificationService _notificationService;
 
+    /// <summary>
+    /// Receives the database context, environment and the folder, permission, auto-content, draft storage and
+    /// notification services.
+    /// </summary>
     public TeacherSubmissionController(
         FolderManagementDbContext context,
         IWebHostEnvironment environment,
@@ -308,6 +315,9 @@ public class TeacherSubmissionController : ControllerBase
         return await GetCourseFolderOverview(offeredCourseId, teacherUserId);
     }
 
+    /// <summary>
+    /// POST offered-course/{id}/custom-folders: creates a teacher-defined extra folder in the course folder.
+    /// </summary>
     [HttpPost("offered-course/{offeredCourseId:int}/custom-folders")]
     public async Task<ActionResult<CourseFolderOverviewDto>> CreateCustomFolder(
         int offeredCourseId,
@@ -809,6 +819,10 @@ public class TeacherSubmissionController : ControllerBase
         return Ok(new { message = "CLO-GA mapping Word file saved to the submitted folder." });
     }
 
+    /// <summary>
+    /// POST offered-course/{id}/import-main-data: publishes all course data (CLOs, mappings, weekly plan,
+    /// papers, results ...) into the folder.
+    /// </summary>
     [HttpPost("offered-course/{offeredCourseId:int}/import-main-data")]
     public async Task<IActionResult> ImportMainFolderData(
         int offeredCourseId,
@@ -849,6 +863,10 @@ public class TeacherSubmissionController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// POST offered-course/{id}/seed-missing-mocks: fills empty required sections with mock files (testing
+    /// helper).
+    /// </summary>
     [HttpPost("offered-course/{offeredCourseId:int}/seed-missing-mocks")]
     public async Task<IActionResult> SeedMissingMockFiles(
         int offeredCourseId,
@@ -882,6 +900,10 @@ public class TeacherSubmissionController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// POST offered-course/{id}/publish-section: generates one section (marks, result, outcomes ...) into the
+    /// folder.
+    /// </summary>
     [HttpPost("offered-course/{offeredCourseId:int}/publish-section")]
     public async Task<IActionResult> PublishSectionToFolder(
         int offeredCourseId,
@@ -1058,6 +1080,10 @@ public class TeacherSubmissionController : ControllerBase
         return File(buffer.ToArray(), "application/zip", $"{zipRoot}.zip");
     }
 
+    /// <summary>
+    /// POST offered-course/{id}/submit: checks all required files exist, moves the folder to the submitted
+    /// area, locks it and notifies the HODs.
+    /// </summary>
     [HttpPost("offered-course/{offeredCourseId:int}/submit")]
     public async Task<ActionResult<SubmitFolderResultDto>> SubmitFolder(
         int offeredCourseId,
@@ -1283,6 +1309,7 @@ public class TeacherSubmissionController : ControllerBase
        Helper methods
        ========================================================= */
 
+    /// <summary>MIME type for a file from its extension (pdf, docx, xlsx, images ...).</summary>
     private static string GetFileContentType(string? fileName)
     {
         var extension = System.IO.Path.GetExtension(fileName ?? string.Empty).ToLowerInvariant();
@@ -1440,6 +1467,7 @@ public class TeacherSubmissionController : ControllerBase
         return items;
     }
 
+    /// <summary>True when the teacher has at least one upload/manage permission for the course.</summary>
     private static bool HasAnyUploadPermission(TeacherPermissionFlagsDto permissions)
     {
         return permissions.CanManageClos
@@ -1450,6 +1478,7 @@ public class TeacherSubmissionController : ControllerBase
             || permissions.CanManageCloTaskMapping;
     }
 
+    /// <summary>Replaces characters not allowed in folder names with "_".</summary>
     private static string SanitizeFolderName(string folderName)
     {
         var invalid = Path.GetInvalidFileNameChars();
@@ -1643,6 +1672,7 @@ public class TeacherSubmissionController : ControllerBase
         };
     }
 
+    /// <summary>Lists the files stored in one folder directory.</summary>
     private async Task<List<CourseFolderFileDto>> ListDirectoryFilesAsync(int directoryId)
     {
         var files = new List<CourseFolderFileDto>();
@@ -1682,6 +1712,9 @@ public class TeacherSubmissionController : ControllerBase
         return files;
     }
 
+    /// <summary>
+    /// Lists the sub-folders (Exams, Quizes, Projects &Assignment) of a top-level assessment folder.
+    /// </summary>
     private async Task<List<CourseFolderItemDto>> ListChildFoldersAsync(DirectoryInfoDto parent)
     {
         if (!AssessmentFolderLayout.IsAssessmentTemplate(parent.TemplateCode)
@@ -1821,6 +1854,7 @@ public class TeacherSubmissionController : ControllerBase
         return FolderProgressHelper.BuildMissingPreview(counts);
     }
 
+    /// <summary>Counts files per template and category in the course folder.</summary>
     private async Task<List<(string TemplateCode, string Category, int Count)>> GetCategoryCountsAsync(
         int courseFolderId)
     {
@@ -1998,6 +2032,9 @@ public class TeacherSubmissionController : ControllerBase
     private string GetAbsolutePath(string relativePath)
         => FolderStoragePath.Resolve(_environment, relativePath);
 
+    /// <summary>
+    /// Deletes junk/old auto files (and records of missing files) and returns the files to keep.
+    /// </summary>
     private async Task<List<CourseFolderFileDto>> PruneMissingOrJunkFilesAsync(List<CourseFolderFileDto> files)
     {
         var kept = new List<CourseFolderFileDto>();
@@ -2023,6 +2060,7 @@ public class TeacherSubmissionController : ControllerBase
         return kept;
     }
 
+    /// <summary>Deletes a file's database rows when its disk file is gone.</summary>
     private async Task DeleteOrphanFileRecordAsync(int fileId)
     {
         await using var connection = new SqlConnection(_connectionString);
@@ -2116,6 +2154,7 @@ public class TeacherSubmissionController : ControllerBase
         };
     }
 
+    /// <summary>Finds the offered course that owns a folder directory.</summary>
     private async Task<int?> GetOfferedCourseIdByDirectoryAsync(int directoryId)
     {
         await using var connection = new SqlConnection(_connectionString);
@@ -2134,6 +2173,7 @@ public class TeacherSubmissionController : ControllerBase
         return result == null || result == DBNull.Value ? null : Convert.ToInt32(result);
     }
 
+    /// <summary>Finds the top-level directory of a template in this course's folder.</summary>
     private async Task<int?> ResolvePhysicalDirectoryIdAsync(
         int offeredCourseId,
         int templateItemId)
@@ -2149,6 +2189,7 @@ public class TeacherSubmissionController : ControllerBase
         ).FirstOrDefaultAsync();
     }
 
+    /// <summary>Gets the program-course ID of an offered course.</summary>
     private async Task<int> GetProgramCourseIdForOfferedCourseAsync(int offeredCourseId)
     {
         var oc = await _context.OfferedCourses
@@ -2161,6 +2202,9 @@ public class TeacherSubmissionController : ControllerBase
             oc.CourseId);
     }
 
+    /// <summary>
+    /// Marks auto-generated folders (CLO-GA mapping stays unmarked until a generated file exists).
+    /// </summary>
     private static void ApplyAutoManagedFolderRules(IEnumerable<CourseFolderItemDto> folders)
     {
         foreach (var folder in folders)
@@ -2183,6 +2227,9 @@ public class TeacherSubmissionController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// Builds the folder list from draft storage when the folder has not been created on disk yet.
+    /// </summary>
     private List<CourseFolderItemDto> BuildVirtualFolderItems(
         List<TemplateItemInfo> templates,
         TeacherPermissionFlagsDto permissions,
@@ -2227,6 +2274,9 @@ public class TeacherSubmissionController : ControllerBase
         }).ToList();
     }
 
+    /// <summary>
+    /// Uploads a file into draft storage (before the physical folder exists); checks lock and permissions.
+    /// </summary>
     private async Task<ActionResult<FolderUploadResultDto>> UploadDraftFileAsync(
         int templateItemId,
         int uploadedByUserId,
@@ -2371,6 +2421,7 @@ public class TeacherSubmissionController : ControllerBase
         });
     }
 
+    /// <summary>Converts a folder record into the folder info used by this controller.</summary>
     private static CourseFolderInfo ToCourseFolderInfo(CourseFolderRecord record) =>
         new()
         {
@@ -2383,6 +2434,7 @@ public class TeacherSubmissionController : ControllerBase
 
     // ===================== DATA MODELS =====================
 
+    /// <summary>True when the folder is Submitted or Approved (no more changes allowed).</summary>
     private static bool IsFolderLocked(string? status) =>
         string.Equals(status, "Submitted", StringComparison.OrdinalIgnoreCase)
         || string.Equals(status, "Approved", StringComparison.OrdinalIgnoreCase);

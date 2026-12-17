@@ -3,6 +3,10 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>
+/// Database table StudentCourseResultSelections: which assignments/quizzes were counted (best-of) in a
+/// student's result.
+/// </summary>
 public class StudentCourseResultSelection
 {
     [Key]

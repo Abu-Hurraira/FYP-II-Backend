@@ -3,6 +3,9 @@ using System.Collections.Generic;
 
 namespace WebApplication1.Models.TeacherScaffold;
 
+/// <summary>
+/// Database table StudentAssessmentMarks: a student's total obtained marks on one assessment.
+/// </summary>
 public partial class StudentAssessmentMark
 {
     public int StudentAssessmentMarkId { get; set; }

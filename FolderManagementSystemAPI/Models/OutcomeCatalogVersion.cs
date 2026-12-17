@@ -3,6 +3,9 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>
+/// Database table OutcomeCatalogVersions: a saved snapshot of a program's PLO or PEO list after an import.
+/// </summary>
 [Table("OutcomeCatalogVersions")]
 public class OutcomeCatalogVersion
 {

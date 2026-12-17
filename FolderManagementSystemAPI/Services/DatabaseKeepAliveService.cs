@@ -16,6 +16,9 @@ public sealed class DatabaseKeepAliveService : BackgroundService
     private readonly ILogger<DatabaseKeepAliveService> _logger;
     private readonly IServiceScopeFactory _scopeFactory;
 
+    /// <summary>
+    /// Reads the connection string and keeps the logger and scope factory for the background loop.
+    /// </summary>
     public DatabaseKeepAliveService(
         IConfiguration configuration,
         ILogger<DatabaseKeepAliveService> logger,
@@ -45,6 +48,10 @@ public sealed class DatabaseKeepAliveService : BackgroundService
         }
     }
 
+    /// <summary>
+    /// Background loop: after start-up warms the database, then pings it now and then so the first page load
+    /// stays fast.
+    /// </summary>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (string.IsNullOrWhiteSpace(_connectionString)) return;

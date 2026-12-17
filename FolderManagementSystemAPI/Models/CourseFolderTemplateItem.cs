@@ -3,6 +3,10 @@ using System.Collections.Generic;
 
 namespace WebApplication1.Models.TeacherScaffold;
 
+/// <summary>
+/// Database table CourseFolderTemplateItems: the standard list of sub-folders every course folder must
+/// contain.
+/// </summary>
 public partial class CourseFolderTemplateItem
 {
     public int TemplateItemId { get; set; }

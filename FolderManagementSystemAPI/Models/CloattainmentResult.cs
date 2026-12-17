@@ -3,6 +3,10 @@ using System.Collections.Generic;
 
 namespace WebApplication1.Models.TeacherScaffold;
 
+/// <summary>
+/// Database table CLOAttainmentResults: the calculated attainment % of one CLO for one offered course
+/// (section).
+/// </summary>
 public partial class CloattainmentResult
 {
     public int AttainmentId { get; set; }

@@ -3,6 +3,10 @@ using System.Collections.Generic;
 
 namespace WebApplication1.Models.TeacherScaffold;
 
+/// <summary>
+/// Database table CourseAssessmentTypeCLOMappings: the CLO-Task matrix. How much (%) of a CLO is assessed by
+/// each task type (Quiz, Mid ...).
+/// </summary>
 public partial class CourseAssessmentTypeClomapping
 {
     public int MappingId { get; set; }

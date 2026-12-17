@@ -18,11 +18,16 @@ public class AssessmentCourseFolderLinkService
 
     private readonly FolderManagementDbContext _context;
 
+    /// <summary>Keeps the database context.</summary>
     public AssessmentCourseFolderLinkService(FolderManagementDbContext context)
     {
         _context = context;
     }
 
+    /// <summary>
+    /// When a file is uploaded into an assessment folder (quiz, assignment, mid, final), links it to the
+    /// matching assessment as question paper, solution or sample.
+    /// </summary>
     public async Task TryLinkFromFolderUploadAsync(
         int offeredCourseId,
         int fileId,
@@ -66,6 +71,10 @@ public class AssessmentCourseFolderLinkService
         await _context.SaveChangesAsync();
     }
 
+    /// <summary>
+    /// Finds the assessment a folder file belongs to: by "AssessmentID=" in its remarks, else by the number in
+    /// its file name, else (not for question papers) the first assessment of that type still missing this kind of file.
+    /// </summary>
     private async Task<Assessment?> ResolveAssessmentAsync(
         int offeredCourseId,
         string fileName,
@@ -128,6 +137,7 @@ public class AssessmentCourseFolderLinkService
         return withoutPurpose.Count == 1 ? withoutPurpose[0] : null;
     }
 
+    /// <summary>Reads the assessment id from remarks text like "AssessmentID=1228;...".</summary>
     private static bool TryParseAssessmentIdFromRemarks(string? remarks, out int assessmentId)
     {
         assessmentId = 0;
@@ -145,6 +155,9 @@ public class AssessmentCourseFolderLinkService
         return true;
     }
 
+    /// <summary>
+    /// Maps a folder file category (e.g. "Quiz Solution") to its assessment type and file purpose.
+    /// </summary>
     private static bool TryMapFileCategory(
         string fileCategory,
         out string assessmentTypeName,
@@ -193,6 +206,7 @@ public class AssessmentCourseFolderLinkService
         return false;
     }
 
+    /// <summary>Maps a category prefix ("Quiz", "Mid Exam" ...) to the assessment type name.</summary>
     private static bool TryMapTypePrefix(string prefix, out string assessmentTypeName)
     {
         assessmentTypeName = prefix.Trim() switch

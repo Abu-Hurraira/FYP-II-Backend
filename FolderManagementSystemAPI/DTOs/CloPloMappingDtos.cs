@@ -1,5 +1,7 @@
+// Data shapes for the CLO-PLO mapping matrix (rows CLOs, columns PLOs, cells %).
 namespace FolderManagementSystemAPI.DTOs;
 
+/// <summary>A PLO column of the CLO-PLO matrix.</summary>
 public class CloPloMatrixColumnDto
 {
     public int PloId { get; set; }
@@ -8,6 +10,7 @@ public class CloPloMatrixColumnDto
     public string PloDescription { get; set; } = string.Empty;
 }
 
+/// <summary>One CLO x PLO cell and its %.</summary>
 public class CloPloMatrixCellDto
 {
     public int PloId { get; set; }
@@ -15,6 +18,7 @@ public class CloPloMatrixCellDto
     public decimal? Percentage { get; set; }
 }
 
+/// <summary>One CLO row of the CLO-PLO matrix.</summary>
 public class CloPloMatrixRowDto
 {
     public int CloId { get; set; }
@@ -24,6 +28,7 @@ public class CloPloMatrixRowDto
     public List<CloPloMatrixCellDto> Cells { get; set; } = new();
 }
 
+/// <summary>How much of a PLO is already used by CLOs and how much is left (max 100%).</summary>
 public class PloRowCapacityDto
 {
     public int PloId { get; set; }
@@ -31,6 +36,7 @@ public class PloRowCapacityDto
     public decimal RemainingPercentage { get; set; }
 }
 
+/// <summary>The whole CLO-PLO matrix of a program course.</summary>
 public class CloPloMatrixDto
 {
     public int ProgramCourseId { get; set; }
@@ -44,6 +50,7 @@ public class CloPloMatrixDto
     public List<PloRowCapacityDto> PloRowCapacities { get; set; } = new();
 }
 
+/// <summary>Input: save one CLO x PLO cell.</summary>
 public class SaveCloPloSingleCellDto
 {
     public int UpdatedByUserId { get; set; }

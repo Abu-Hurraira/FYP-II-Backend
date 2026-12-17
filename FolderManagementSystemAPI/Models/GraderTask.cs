@@ -3,6 +3,10 @@ using System.Collections.Generic;
 
 namespace WebApplication1.Models.TeacherScaffold;
 
+/// <summary>
+/// Database table GraderTasks: an assessment-level marking task given to a grader, with instructions and
+/// status.
+/// </summary>
 public partial class GraderTask
 {
     public int GraderTaskId { get; set; }

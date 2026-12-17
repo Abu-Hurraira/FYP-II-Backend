@@ -14,6 +14,9 @@ public static class CloCodeFormatter
         @"^CLO(?<n>\d+)$",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+    /// <summary>
+    /// Turns any CLO code spelling ("clo-1", "CLO 1", "1") into the standard form "CLO1".
+    /// </summary>
     public static string Canonical(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
@@ -41,6 +44,9 @@ public static class CloCodeFormatter
 
     public static string NextCode(int number) => $"CLO{Math.Max(1, number)}";
 
+    /// <summary>
+    /// The number at the end of a CLO code (CLO3 -> 3), or 0 when there is none; used for sorting.
+    /// </summary>
     public static int TrailingNumber(string? raw)
     {
         var canonical = Canonical(raw);
@@ -48,6 +54,7 @@ public static class CloCodeFormatter
         return match.Success && int.TryParse(match.Groups["n"].Value, out var n) ? n : 0;
     }
 
+    /// <summary>True when two CLO codes mean the same CLO after standardising them.</summary>
     public static bool Equals(string? left, string? right)
     {
         var a = Canonical(left);

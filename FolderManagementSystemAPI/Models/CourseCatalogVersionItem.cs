@@ -3,6 +3,9 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>
+/// Database table CourseCatalogVersionItems: one course row inside a saved course catalog version.
+/// </summary>
 [Table("CourseCatalogVersionItems")]
 public class CourseCatalogVersionItem
 {

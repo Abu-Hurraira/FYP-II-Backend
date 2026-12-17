@@ -1,5 +1,6 @@
 ﻿namespace FolderManagementSystemAPI.DTOs
 {
+    /// <summary>Input: create a login account (name, email, password, role, rank, ARID number).</summary>
     public class CreateUserDto
     {
         public string FullName { get; set; } = null!;

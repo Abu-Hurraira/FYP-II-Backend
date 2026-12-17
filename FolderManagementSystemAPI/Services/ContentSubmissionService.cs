@@ -1,3 +1,6 @@
+// Teacher -> HOD review workflow for course content (CLOs, weekly content, CLO-PLO mapping, CLO-Task mapping,
+// Mid/Final papers): submit for review, HOD approve/reject, item statuses (Draft / PendingReview / Approved /
+// Rejected) and the "must be approved first" locks.
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using Microsoft.Data.SqlClient;
@@ -6,6 +9,10 @@ using WebApplication1.Models.TeacherScaffold;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Handles submitting course content to the HOD, the HOD's review queue and decisions, and the approval
+/// checks other features rely on.
+/// </summary>
 public class ContentSubmissionService
 {
     private readonly FolderManagementDbContext _context;
@@ -13,6 +20,10 @@ public class ContentSubmissionService
     private readonly TeacherPermissionService _permissionService;
     private readonly string _connectionString;
 
+    /// <summary>
+    /// Receives the database context, session and permission services, and reads the SQL connection string
+    /// for raw topic queries.
+    /// </summary>
     public ContentSubmissionService(
         FolderManagementDbContext context,
         SessionScopeService sessionScopeService,
@@ -25,6 +36,10 @@ public class ContentSubmissionService
             ?? throw new InvalidOperationException("Database connection string not found.");
     }
 
+    /// <summary>
+    /// Makes sure every content type (CLOs, weekly content, mappings, exam papers) exists in the
+    /// ContentSubmissionTypes table.
+    /// </summary>
     public async Task EnsureContentTypesAsync()
     {
         var seed = new (string Code, string Name, int Order)[]
@@ -62,6 +77,9 @@ public class ContentSubmissionService
         await _context.SaveChangesAsync();
     }
 
+    /// <summary>
+    /// Returns the review status of every content type for a course/session, as seen by this teacher.
+    /// </summary>
     public async Task<List<ContentTypeStatusDto>> GetStatusesAsync(
         int programCourseId,
         int teacherUserId,
@@ -107,6 +125,10 @@ public class ContentSubmissionService
         return results;
     }
 
+    /// <summary>
+    /// Teacher submits one content type for HOD review: checks permission, blocks a second pending
+    /// submission, validates mappings, creates the submission and marks its items as pending review.
+    /// </summary>
     public async Task<SubmitContentResultDto> SubmitForReviewAsync(
         int programCourseId,
         SubmitContentForReviewDto dto)
@@ -218,6 +240,7 @@ public class ContentSubmissionService
         };
     }
 
+    /// <summary>The HOD's list of submissions waiting for review.</summary>
     public async Task<List<HodContentReviewItemDto>> GetReviewQueueAsync(int hodUserId)
     {
         if (!await IsValidHodAsync(hodUserId))
@@ -281,6 +304,9 @@ public class ContentSubmissionService
         return results;
     }
 
+    /// <summary>
+    /// Full details of one submission for the HOD (the submitted CLOs, topics, mapping matrix or exam paper).
+    /// </summary>
     public async Task<HodContentSubmissionDetailDto> GetSubmissionDetailsAsync(int submissionId, int hodUserId)
     {
         if (!await IsValidHodAsync(hodUserId))
@@ -379,6 +405,7 @@ public class ContentSubmissionService
         return detail;
     }
 
+    /// <summary>HOD approves a submission.</summary>
     public async Task<ReviewContentResultDto> ApproveAsync(
         int submissionId,
         ReviewContentSubmissionDto dto)
@@ -386,6 +413,7 @@ public class ContentSubmissionService
         return await ReviewAsync(submissionId, dto, approved: true);
     }
 
+    /// <summary>HOD rejects a submission (feedback is required).</summary>
     public async Task<ReviewContentResultDto> RejectAsync(
         int submissionId,
         ReviewContentSubmissionDto dto)
@@ -398,6 +426,10 @@ public class ContentSubmissionService
         return await ReviewAsync(submissionId, dto, approved: false);
     }
 
+    /// <summary>
+    /// True when the teacher's permissions let them edit this content type, so they may see all statuses (not
+    /// only approved).
+    /// </summary>
     public bool CanViewAllStatuses(TeacherPermissionFlagsDto flags, string contentTypeCode)
     {
         return contentTypeCode switch
@@ -412,6 +444,9 @@ public class ContentSubmissionService
         };
     }
 
+    /// <summary>
+    /// Which item statuses a user may see: all four for editors, only Approved for others.
+    /// </summary>
     public IReadOnlyCollection<string> VisibleContentStatuses(bool canViewAll)
     {
         return canViewAll
@@ -425,6 +460,10 @@ public class ContentSubmissionService
             : new[] { ContentStatuses.Approved };
     }
 
+    /// <summary>
+    /// Shared approve/reject logic: checks it is pending, sets the submission status, updates the linked
+    /// items' statuses and saves the HOD feedback.
+    /// </summary>
     private async Task<ReviewContentResultDto> ReviewAsync(
         int submissionId,
         ReviewContentSubmissionDto dto,
@@ -489,6 +528,9 @@ public class ContentSubmissionService
         };
     }
 
+    /// <summary>
+    /// Un-marks older submissions of the same content type as the "current approved" one.
+    /// </summary>
     private async Task ClearPreviousApprovedFlagsAsync(ProgramCourseContentSubmission submission)
     {
         var previous = await _context.ProgramCourseContentSubmissions
@@ -506,6 +548,10 @@ public class ContentSubmissionService
         }
     }
 
+    /// <summary>
+    /// Checks the teacher may submit this content type (for exam papers: must be the allocated paper setter
+    /// of that section).
+    /// </summary>
     private async Task ValidateSubmitPermissionAsync(
         int teacherUserId,
         int programCourseId,
@@ -563,6 +609,10 @@ public class ContentSubmissionService
         }
     }
 
+    /// <summary>
+    /// Builds the status card for one content type (latest submission, item counts, whether it can be
+    /// submitted).
+    /// </summary>
     private async Task<ContentTypeStatusDto> BuildStatusAsync(
         int programCourseId,
         int sessionId,
@@ -671,6 +721,7 @@ public class ContentSubmissionService
         };
     }
 
+    /// <summary>Counts items still in Draft/Rejected that can be sent for review.</summary>
     private async Task<int> CountSubmittableItemsAsync(
         int programCourseId,
         int sessionId,
@@ -707,6 +758,7 @@ public class ContentSubmissionService
         };
     }
 
+    /// <summary>Counts all items of a content type for the course/session.</summary>
     private async Task<int> CountItemsAsync(
         int programCourseId,
         int sessionId,
@@ -729,6 +781,7 @@ public class ContentSubmissionService
         };
     }
 
+    /// <summary>Counts items of a content type that have a given status.</summary>
     private async Task<int> CountItemsWithStatusAsync(
         int programCourseId,
         int sessionId,
@@ -757,6 +810,7 @@ public class ContentSubmissionService
         };
     }
 
+    /// <summary>Counts items that belong to a given submission.</summary>
     private async Task<int> CountItemsForSubmissionAsync(
         int programCourseId,
         int sessionId,
@@ -787,6 +841,9 @@ public class ContentSubmissionService
         };
     }
 
+    /// <summary>
+    /// Marks the Draft/Rejected items as PendingReview and links them to the new submission.
+    /// </summary>
     private async Task MarkEntitiesPendingReviewAsync(
         int programCourseId,
         int sessionId,
@@ -843,6 +900,7 @@ public class ContentSubmissionService
         }
     }
 
+    /// <summary>Sets the status (Approved/Rejected) of all items linked to a submission.</summary>
     private async Task UpdateLinkedEntityStatusesAsync(
         int programCourseId,
         int sessionId,
@@ -933,6 +991,7 @@ public class ContentSubmissionService
         }
     }
 
+    /// <summary>Throws unless the HOD has approved the CLOs (needed before any mapping work).</summary>
     public async Task EnsureApprovedClosAsync(int programCourseId, int sessionId)
     {
         if (!await HasApprovedClosAsync(programCourseId, sessionId))
@@ -942,6 +1001,10 @@ public class ContentSubmissionService
         }
     }
 
+    /// <summary>
+    /// Throws unless CLOs, CLO-PLO mapping and CLO-Task mapping (each CLO = 100%) are all approved; required
+    /// before creating assessments.
+    /// </summary>
     public async Task EnsureMappingsApprovedForAssessmentsAsync(int programCourseId, int sessionId)
     {
         if (!await HasApprovedClosAsync(programCourseId, sessionId))
@@ -969,12 +1032,16 @@ public class ContentSubmissionService
         }
     }
 
+    /// <summary>Throws unless CLOs are approved and this mapping is not pending or locked.</summary>
     public async Task EnsureMappingEditableAsync(int programCourseId, int sessionId, string contentTypeCode)
     {
         await EnsureApprovedClosAsync(programCourseId, sessionId);
         await EnsureContentTypeEditableAsync(programCourseId, sessionId, contentTypeCode);
     }
 
+    /// <summary>
+    /// Throws when content is pending HOD review, or (except weekly content) already approved and locked.
+    /// </summary>
     public async Task EnsureContentTypeEditableAsync(
         int programCourseId,
         int sessionId,
@@ -994,6 +1061,7 @@ public class ContentSubmissionService
         }
     }
 
+    /// <summary>True when a current approved submission exists for this content type.</summary>
     public async Task<bool> HasCurrentApprovedSubmissionAsync(
         int programCourseId,
         int sessionId,
@@ -1019,6 +1087,7 @@ public class ContentSubmissionService
                || latest.IsCurrentApproved;
     }
 
+    /// <summary>True when at least one CLO of the course/session is approved.</summary>
     public async Task<bool> HasApprovedClosAsync(int programCourseId, int sessionId)
     {
         return await _context.Clos.AnyAsync(c =>
@@ -1027,6 +1096,7 @@ public class ContentSubmissionService
             c.ContentStatus == ContentStatuses.Approved);
     }
 
+    /// <summary>True when approved mapping rows exist for CLO-PLO or CLO-Task mapping.</summary>
     public async Task<bool> HasApprovedMappingAsync(
         int programCourseId,
         int sessionId,
@@ -1046,6 +1116,7 @@ public class ContentSubmissionService
         };
     }
 
+    /// <summary>True when a submission of this content type is waiting for HOD review.</summary>
     public async Task<bool> HasPendingSubmissionAsync(
         int programCourseId,
         int sessionId,
@@ -1063,6 +1134,9 @@ public class ContentSubmissionService
             select submission.SubmissionId).AnyAsync();
     }
 
+    /// <summary>
+    /// True when every approved CLO's approved CLO-Task percentages add up to exactly 100%.
+    /// </summary>
     public async Task<bool> IsCloTaskMappingFullyApprovedAsync(int programCourseId, int sessionId)
     {
         var approvedClos = await _context.Clos
@@ -1101,6 +1175,9 @@ public class ContentSubmissionService
         return true;
     }
 
+    /// <summary>
+    /// Validation: each approved CLO must map to exactly one PLO (a PLO may have many CLOs).
+    /// </summary>
     private async Task ValidateCloPloOneToOneAsync(int programCourseId, int sessionId)
     {
         var approvedClos = await _context.Clos
@@ -1162,6 +1239,9 @@ public class ContentSubmissionService
         }
     }
 
+    /// <summary>
+    /// Throws unless every approved CLO totals 100% across Assignment, Quiz, Mid and Final.
+    /// </summary>
     private async Task ValidateCloTaskMappingCompleteAsync(int programCourseId, int sessionId)
     {
         if (!await IsCloTaskMappingCompleteAsync(programCourseId, sessionId))
@@ -1171,6 +1251,7 @@ public class ContentSubmissionService
         }
     }
 
+    /// <summary>True when every approved CLO's CLO-Task percentages add up to 100%.</summary>
     private async Task<bool> IsCloTaskMappingCompleteAsync(int programCourseId, int sessionId)
     {
         var approvedClos = await _context.Clos
@@ -1211,6 +1292,7 @@ public class ContentSubmissionService
             m.ContentStatus == null);
     }
 
+    /// <summary>Counts weekly topics with any of the given statuses (raw SQL on CourseTopics).</summary>
     private async Task<int> CountTopicsWithStatusesAsync(
         int programCourseId,
         int sessionId,
@@ -1239,6 +1321,7 @@ public class ContentSubmissionService
         return Convert.ToInt32(await command.ExecuteScalarAsync());
     }
 
+    /// <summary>Counts weekly topics linked to a submission (raw SQL).</summary>
     private async Task<int> CountTopicsForSubmissionAsync(
         int programCourseId,
         int sessionId,
@@ -1262,6 +1345,10 @@ public class ContentSubmissionService
         return Convert.ToInt32(await command.ExecuteScalarAsync());
     }
 
+    /// <summary>
+    /// Changes topic status (and links them to the submission) for topics currently in the given statuses
+    /// (raw SQL UPDATE).
+    /// </summary>
     private async Task ExecuteTopicStatusUpdateAsync(
         int programCourseId,
         int sessionId,
@@ -1295,6 +1382,7 @@ public class ContentSubmissionService
         await command.ExecuteNonQueryAsync();
     }
 
+    /// <summary>Changes the status of all topics linked to a submission (raw SQL UPDATE).</summary>
     private async Task ExecuteTopicStatusUpdateForSubmissionAsync(
         int programCourseId,
         int sessionId,
@@ -1320,6 +1408,7 @@ public class ContentSubmissionService
         await command.ExecuteNonQueryAsync();
     }
 
+    /// <summary>Removes the submission link from topics (raw SQL UPDATE, SubmissionID = NULL).</summary>
     private async Task ExecuteClearTopicSubmissionAsync(
         int programCourseId,
         int sessionId,
@@ -1343,6 +1432,7 @@ public class ContentSubmissionService
         await command.ExecuteNonQueryAsync();
     }
 
+    /// <summary>True when the user exists and has the HOD role.</summary>
     private async Task<bool> IsValidHodAsync(int hodUserId)
     {
         return await _context.Users
@@ -1350,6 +1440,7 @@ public class ContentSubmissionService
             .AnyAsync(u => u.UserId == hodUserId && u.Role.RoleName == "HOD");
     }
 
+    /// <summary>Loads the CLOs that were sent in a submission.</summary>
     private async Task<List<CloDto>> LoadSubmissionClosAsync(
         int programCourseId,
         int sessionId,
@@ -1372,6 +1463,7 @@ public class ContentSubmissionService
             .ToListAsync();
     }
 
+    /// <summary>Loads the submitted weekly topics as a week/topic/subtopic tree (adding missing parent topics and CLO codes) for the HOD.</summary>
     private async Task<List<WeeklyTopicDto>> LoadSubmissionTopicTreeAsync(
         int programCourseId,
         int sessionId,
@@ -1429,6 +1521,7 @@ public class ContentSubmissionService
             .ToList();
     }
 
+    /// <summary>Loads the topics linked to a submission (raw SQL).</summary>
     private async Task<List<WeeklyTopicDto>> LoadTopicsBySubmissionAsync(
         int programCourseId,
         int sessionId,
@@ -1483,6 +1576,7 @@ public class ContentSubmissionService
         return topics;
     }
 
+    /// <summary>Loads one topic by ID (used to add missing parent topics to the tree).</summary>
     private async Task<WeeklyTopicDto?> LoadTopicByIdAsync(int topicId, int programCourseId, int sessionId)
     {
         await using var connection = new SqlConnection(_connectionString);
@@ -1531,6 +1625,7 @@ public class ContentSubmissionService
         };
     }
 
+    /// <summary>Loads the CLO codes mapped to each topic.</summary>
     private async Task<Dictionary<int, List<string>>> LoadTopicCloCodesAsync(IEnumerable<int> topicIds)
     {
         var ids = topicIds.Distinct().ToList();
@@ -1554,6 +1649,9 @@ public class ContentSubmissionService
                 g => g.Select(x => x.Clocode).Distinct().ToList());
     }
 
+    /// <summary>
+    /// Builds the full CLO x PLO matrix (rows = CLOs, columns = PLOs, cells = percentages) for review.
+    /// </summary>
     private async Task<CloPloMatrixDto> BuildFullCloPloMatrixAsync(int programCourseId, int sessionId)
     {
         var programCourse = await _context.AcademicProgramCourses
@@ -1641,16 +1739,21 @@ public class ContentSubmissionService
         };
     }
 
+    /// <summary>Column label for a PLO (its code, or "PLO-n" when empty).</summary>
     private static string BuildPloColumnLabel(string ploCode, int index)
     {
         return string.IsNullOrWhiteSpace(ploCode) ? $"PLO-{index + 1}" : ploCode;
     }
 
+    /// <summary>Row label for a CLO (its code, or "CLO-n" when empty).</summary>
     private static string BuildCloRowLabel(string cloCode, int index)
     {
         return string.IsNullOrWhiteSpace(cloCode) ? $"CLO-{index + 1}" : cloCode;
     }
 
+    /// <summary>
+    /// For each PLO: how much percentage is already used by CLO mappings and how much of 100% remains.
+    /// </summary>
     private static List<PloRowCapacityDto> BuildPloRowCapacities(
         List<CloPloMatrixColumnDto> plos,
         List<Ploclomapping> mappings)
@@ -1670,6 +1773,9 @@ public class ContentSubmissionService
         }).ToList();
     }
 
+    /// <summary>
+    /// Builds the full CLO x Task matrix (Assignment, Quiz, Mid, Final percentages per CLO) for review.
+    /// </summary>
     private async Task<CloTaskMatrixDto> BuildFullCloTaskMatrixAsync(int programCourseId, int sessionId)
     {
         var programCourse = await _context.AcademicProgramCourses
@@ -1820,6 +1926,7 @@ public class ContentSubmissionService
         };
     }
 
+    /// <summary>Counts top-level questions of the Mid/Final paper in one section.</summary>
     private async Task<int> CountExamQuestionsAsync(int offeredCourseId, string examContentTypeCode)
     {
         var typeName = ContentSubmissionTypeCodes.ExamAssessmentTypeName(examContentTypeCode);
@@ -1829,6 +1936,9 @@ public class ContentSubmissionService
             q.Assessment.AssessmentType.AssessmentTypeName == typeName);
     }
 
+    /// <summary>
+    /// Counts top-level Mid/Final questions across all sections of the course in the session.
+    /// </summary>
     private async Task<int> CountExamQuestionsForProgramCourseAsync(int programCourseId, int sessionId, string examContentTypeCode)
     {
         var ids = await GetCourseOfferingIdsAsync(programCourseId, sessionId);
@@ -1872,6 +1982,7 @@ public class ContentSubmissionService
             .FirstOrDefaultAsync();
     }
 
+    /// <summary>Loads the Mid/Final paper (questions, marks, CLOs) shown to the HOD for review.</summary>
     private async Task<List<ExamPaperReviewDto>> LoadExamPapersForReviewAsync(ProgramCourseContentSubmission submission)
     {
         var typeName = ContentSubmissionTypeCodes.ExamAssessmentTypeName(submission.ContentType.ContentTypeCode)!;

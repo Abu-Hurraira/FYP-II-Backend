@@ -1,5 +1,6 @@
 ﻿namespace FolderManagementSystemAPI.DTOs
 {
+    /// <summary>Input: edit a PLO.</summary>
     public class UpdatePloDto
     {
         public int ProgramId { get; set; }

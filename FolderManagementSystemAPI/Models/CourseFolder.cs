@@ -3,6 +3,10 @@ using System.Collections.Generic;
 
 namespace WebApplication1.Models.TeacherScaffold;
 
+/// <summary>
+/// Database table CourseFolders: the root course folder created for an offered course (where all its files
+/// are kept).
+/// </summary>
 public partial class CourseFolder
 {
     public int CourseFolderId { get; set; }

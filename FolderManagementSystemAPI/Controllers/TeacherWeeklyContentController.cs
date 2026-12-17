@@ -1,4 +1,6 @@
-﻿using ClosedXML.Excel;
+﻿// API for a course section's weekly content (week-wise topics): view, load from database or an earlier scheme,
+// add topics, mark topics complete and upload from Excel/Word.
+using ClosedXML.Excel;
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using FolderManagementSystemAPI.Services;
@@ -8,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/TeacherWeeklyContent/{offeredCourseId}.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class TeacherWeeklyContentController : ControllerBase
@@ -68,6 +71,9 @@ public class TeacherWeeklyContentController : ControllerBase
             teacherUserId));
     }
 
+    /// <summary>
+    /// Builds the weekly content response: topic tree, the teacher's permissions and the review status.
+    /// </summary>
     private async Task<WeeklyContentDto> BuildWeeklyContentResponseAsync(
         int offeredCourseId,
         OfferedCourseContextDto courseContext,
@@ -302,6 +308,10 @@ public class TeacherWeeklyContentController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// POST {id}/load-sources/apply: copies the selected weeks/topics from an earlier scheme into this
+    /// course.
+    /// </summary>
     [HttpPost("{offeredCourseId:int}/load-sources/apply")]
     public async Task<ActionResult<ApplyWeeklyTopicsFromSchemeResultDto>> ApplyTopicsFromScheme(
         int offeredCourseId,
@@ -493,6 +503,7 @@ public class TeacherWeeklyContentController : ControllerBase
         return Ok(result);
     }
 
+    /// <summary>True when a topic with the same week, parent and title already exists.</summary>
     private async Task<bool> TopicExistsAsync(
         int programCourseId,
         int sessionId,
@@ -827,6 +838,10 @@ public class TeacherWeeklyContentController : ControllerBase
         return Ok(result);
     }
 
+    /// <summary>
+    /// Imports one uploaded row: creates the topic path (topic > subtopic) if missing and links its CLO
+    /// codes; errors go to the result.
+    /// </summary>
     private async Task ImportTopicRowAsync(
         UploadWeeklyContentResultDto result,
         OfferedCourseContextDto courseContext,
@@ -1416,6 +1431,7 @@ public class TeacherWeeklyContentController : ControllerBase
         await command.ExecuteNonQueryAsync();
     }
 
+    /// <summary>Adds a "ContentStatus IN (...)" filter to the topic SQL query.</summary>
     private static void AppendContentStatusFilter(
         SqlCommand command,
         IReadOnlyCollection<string> visibleStatuses,

@@ -6,6 +6,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>
+/// Database table AcademicSessions: a semester/term of a program (e.g. Spring 2026). Sections and session-
+/// scoped content belong to it.
+/// </summary>
 public partial class AcademicSession
 {
     [Key]

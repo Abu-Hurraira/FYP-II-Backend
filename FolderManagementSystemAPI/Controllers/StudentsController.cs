@@ -1079,6 +1079,10 @@ namespace FolderManagementSystemAPI.Controllers
             }
         }
 
+        /// <summary>
+        /// Enrolls a student in every offered course of their section (skips ones already enrolled); returns
+        /// how many were added.
+        /// </summary>
         private async Task<int> EnsureEnrolledInAllSectionOfferingsAsync(int studentId, int sectionId)
         {
             var offeringIds = await _context.OfferedCourses
@@ -1134,6 +1138,10 @@ namespace FolderManagementSystemAPI.Controllers
             return toRemove.Count;
         }
 
+        /// <summary>
+        /// Finds the teacher for an imported row: by email, then by ID/ARID, then by exact name, then by name
+        /// prefix.
+        /// </summary>
         private async Task<User?> ResolveTeacherAsync(
             List<int> assignableRoleIds,
             string teacherTid,
@@ -1178,6 +1186,7 @@ namespace FolderManagementSystemAPI.Controllers
             return null;
         }
 
+        /// <summary>Trims and lowercases a value for comparing keys.</summary>
         private static string NormalizeKey(string value) =>
             value.Trim().ToLowerInvariant();
 
@@ -1266,6 +1275,7 @@ namespace FolderManagementSystemAPI.Controllers
             return true;
         }
 
+        /// <summary>Error text when an ARID number already belongs to another student.</summary>
         private static string AridTakenMessage(string arid, string owner) =>
             $"ARID number {arid} is already registered to {owner}. An ARID number can belong to only one student in the system.";
 

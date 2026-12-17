@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>Database table Students: a student of a section (name, ARID number, email).</summary>
 public partial class Student
 {
     [Key]

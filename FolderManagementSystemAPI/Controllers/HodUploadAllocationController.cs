@@ -1,3 +1,5 @@
+// API for the HOD to allocate upload tasks per section (CLOs, CLO-PLO, CLO-Task, Mid, Final, folder template)
+// and to check a section's task checklist.
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using FolderManagementSystemAPI.Services;
@@ -6,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/HodUploadAllocation.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class HodUploadAllocationController : ControllerBase
@@ -15,6 +18,9 @@ public class HodUploadAllocationController : ControllerBase
     private readonly ContentSubmissionService _contentSubmissionService;
     private readonly CourseResultService _courseResults;
 
+    /// <summary>
+    /// Receives the database context and the permission and content submission services.
+    /// </summary>
     public HodUploadAllocationController(
         FolderManagementDbContext context,
         TeacherPermissionService permissionService,
@@ -165,6 +171,7 @@ public class HodUploadAllocationController : ControllerBase
         });
     }
 
+    /// <summary>GET: current allocation of tasks for all sections.</summary>
     [HttpGet]
     public async Task<IActionResult> GetAllocation()
     {
@@ -172,6 +179,7 @@ public class HodUploadAllocationController : ControllerBase
         return Ok(config);
     }
 
+    /// <summary>PUT: saves the HOD's allocation and updates teacher permissions to match.</summary>
     [HttpPut]
     public async Task<IActionResult> SaveAllocation([FromBody] SaveHodUploadAllocationDto dto)
     {
@@ -231,6 +239,7 @@ public class HodUploadAllocationController : ControllerBase
         return Ok(config);
     }
 
+    /// <summary>DELETE: clears all allocations.</summary>
     [HttpDelete]
     public async Task<IActionResult> ClearAllocation()
     {
@@ -383,6 +392,9 @@ public class HodUploadAllocationController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// GET offered-course/{id}: allocated tasks/permissions for one section and teacher.
+    /// </summary>
     [HttpGet("offered-course/{offeredCourseId:int}")]
     public async Task<IActionResult> GetOfferedCoursePermissions(
         int offeredCourseId,
@@ -413,6 +425,9 @@ public class HodUploadAllocationController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// Saves allocation rows: removes sections no longer listed, updates existing ones, adds new ones.
+    /// </summary>
     private async Task PersistSectionAllocationsAsync(
         List<HodUploadAllocationItemDto> items,
         int hodUserId)
@@ -447,6 +462,7 @@ public class HodUploadAllocationController : ControllerBase
         await _context.SaveChangesAsync();
     }
 
+    /// <summary>Copies the task flags from the request into a saved allocation row.</summary>
     private static void CopyFlags(
         HodUploadAllocation row,
         HodUploadAllocationItemDto item,
@@ -463,6 +479,7 @@ public class HodUploadAllocationController : ControllerBase
         row.UpdatedAt = now;
     }
 
+    /// <summary>Builds the allocation page data: all sections with their saved flags.</summary>
     private async Task<object> BuildConfigAsync()
     {
         var offerings = await _context.OfferedCourses
@@ -514,6 +531,9 @@ public class HodUploadAllocationController : ControllerBase
         };
     }
 
+    /// <summary>
+    /// Reads the request items (from Items, or the older Allocations dictionary format).
+    /// </summary>
     private static List<HodUploadAllocationItemDto> NormalizeItems(SaveHodUploadAllocationDto dto)
     {
         var items = dto.Items ?? new List<HodUploadAllocationItemDto>();
@@ -545,6 +565,7 @@ public class HodUploadAllocationController : ControllerBase
             .ToList();
     }
 
+    /// <summary>Converts a saved allocation row to flags.</summary>
     private static HodUploadAllocationFlagsDto MapSaved(HodUploadAllocation row) =>
         new()
         {
@@ -556,6 +577,7 @@ public class HodUploadAllocationController : ControllerBase
             FolderTemplate = row.FolderTemplate
         };
 
+    /// <summary>Converts teacher permission flags to allocation flags.</summary>
     private static HodUploadAllocationFlagsDto MapFlags(TeacherPermissionFlagsDto flags) =>
         new()
         {
@@ -567,6 +589,7 @@ public class HodUploadAllocationController : ControllerBase
             FolderTemplate = flags.CanManageClos || flags.CanUploadWeeklyContent
         };
 
+    /// <summary>Loads a section's program, course, session and teacher info.</summary>
     private async Task<OfferedCourseAllocationContext?> ResolveOfferedCourseAsync(int offeredCourseId)
     {
         var row = await (
@@ -598,6 +621,7 @@ public class HodUploadAllocationController : ControllerBase
         };
     }
 
+    /// <summary>Basic info about one offered course used by this controller.</summary>
     private sealed class OfferedCourseAllocationContext
     {
         public int OfferedCourseId { get; set; }

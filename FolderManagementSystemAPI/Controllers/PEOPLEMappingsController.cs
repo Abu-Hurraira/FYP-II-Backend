@@ -1,3 +1,4 @@
+// API for the HOD to map program PEOs to PLOs: get the PEO x PLO matrix, save the whole matrix or one cell.
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
 using Microsoft.AspNetCore.Mvc;
@@ -6,17 +7,20 @@ using WebApplication1.Models.TeacherScaffold;
 
 namespace FolderManagementSystemAPI.Controllers;
 
+/// <summary>Endpoints under api/PEOPLEMappings/programs/{programId}.</summary>
 [Route("api/[controller]")]
 [ApiController]
 public class PEOPLEMappingsController : ControllerBase
 {
     private readonly FolderManagementDbContext _context;
 
+    /// <summary>Receives the database context.</summary>
     public PEOPLEMappingsController(FolderManagementDbContext context)
     {
         _context = context;
     }
 
+    /// <summary>GET programs/{id}/matrix: the PEO x PLO matrix of a program.</summary>
     [HttpGet("programs/{programId:int}/matrix")]
     public async Task<ActionResult<PeoPloMatrixDto>> GetProgramMatrix(int programId)
     {
@@ -87,6 +91,9 @@ public class PEOPLEMappingsController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// PUT programs/{id}/matrix: replaces all PEO-PLO mappings of the program (HOD only).
+    /// </summary>
     [HttpPut("programs/{programId:int}/matrix")]
     public async Task<ActionResult<PeoPloMatrixDto>> SaveProgramMatrix(
         int programId,
@@ -150,6 +157,7 @@ public class PEOPLEMappingsController : ControllerBase
         return await GetProgramMatrix(programId);
     }
 
+    /// <summary>PUT programs/{id}/cell: saves or removes one PEO-PLO mapping (HOD only).</summary>
     [HttpPut("programs/{programId:int}/cell")]
     public async Task<ActionResult<PeoPloMatrixDto>> SaveSingleCell(
         int programId,
@@ -214,6 +222,7 @@ public class PEOPLEMappingsController : ControllerBase
         return await GetProgramMatrix(programId);
     }
 
+    /// <summary>True when the user exists and has the HOD role.</summary>
     private async Task<bool> IsValidHodAsync(int userId)
     {
         return await _context.Users
@@ -221,6 +230,7 @@ public class PEOPLEMappingsController : ControllerBase
             .AnyAsync(u => u.UserId == userId && u.Role.RoleName == "HOD");
     }
 
+    /// <summary>Short PLO column label like "P-1".</summary>
     private static string BuildPloColumnLabel(string ploCode, int index)
     {
         if (!string.IsNullOrWhiteSpace(ploCode))
@@ -246,6 +256,7 @@ public class PEOPLEMappingsController : ControllerBase
         return $"P-{index + 1}";
     }
 
+    /// <summary>Short PEO row label like "E-1".</summary>
     private static string BuildPeoRowLabel(string peoCode, int index)
     {
         if (!string.IsNullOrWhiteSpace(peoCode))

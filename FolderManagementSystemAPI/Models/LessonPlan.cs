@@ -3,6 +3,7 @@ using System.Collections.Generic;
 
 namespace WebApplication1.Models.TeacherScaffold;
 
+/// <summary>Database table LessonPlans: a lesson plan file uploaded for an offered course.</summary>
 public partial class LessonPlan
 {
     public int LessonPlanId { get; set; }

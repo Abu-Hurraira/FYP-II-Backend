@@ -1,5 +1,6 @@
 ﻿namespace FolderManagementSystemAPI.DTOs
 {
+    /// <summary>Input: create a catalog course (title, code, class and lab credit hours).</summary>
     public class CreateCourseDto
     {
         public string CourseTitle { get; set; } = null!;

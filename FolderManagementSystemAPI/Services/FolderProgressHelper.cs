@@ -2,8 +2,15 @@ using FolderManagementSystemAPI.DTOs;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Works out how complete a course folder is: required vs uploaded files per sub-folder and the list of
+/// missing items.
+/// </summary>
 public static class FolderProgressHelper
 {
+    /// <summary>
+    /// Turns (template code, category, count) rows into a "code|category" -> file count lookup.
+    /// </summary>
     public static Dictionary<string, int> BuildCategoryCountLookup(
         IEnumerable<(string TemplateCode, string Category, int Count)> rows)
     {
@@ -22,11 +29,16 @@ public static class FolderProgressHelper
         return counts;
     }
 
+    /// <summary>Number of uploaded files for one sub-folder code and category (0 when none).</summary>
     public static int Count(Dictionary<string, int> counts, string code, string category)
     {
         return counts.TryGetValue($"{code}|{category}", out var value) ? value : 0;
     }
 
+    /// <summary>
+    /// Progress of one sub-folder: required and uploaded file counts, completeness and a short summary per
+    /// category.
+    /// </summary>
     public static FolderItemProgressResult BuildFolderProgress(
         string templateCode,
         Dictionary<string, int> counts)
@@ -119,6 +131,7 @@ public static class FolderProgressHelper
         };
     }
 
+    /// <summary>Short list of required files that are still missing across the whole folder.</summary>
     public static List<string> BuildMissingPreview(Dictionary<string, int> counts)
     {
         var missing = new List<string>();
@@ -180,6 +193,7 @@ public static class FolderProgressHelper
         return missing;
     }
 
+    /// <summary>Summary text for two paired categories, e.g. question paper and solution.</summary>
     private static string BuildPairSummary(
         List<FolderCategoryProgressDto> categories,
         string firstCategory,
@@ -191,6 +205,9 @@ public static class FolderProgressHelper
         return $"Assign {first?.Uploaded ?? 0}/{first?.Required ?? 0} · Quiz {second?.Uploaded ?? 0}/{second?.Required ?? 0}";
     }
 
+    /// <summary>
+    /// Default file category of a template sub-folder (a = Course Objective, b = CLO-GA Mapping ...).
+    /// </summary>
     private static string? GetDefaultCategoryForTemplate(string templateCode)
     {
         return templateCode.ToLowerInvariant() switch
@@ -211,6 +228,7 @@ public static class FolderProgressHelper
         };
     }
 
+    /// <summary>Result of a sub-folder progress check.</summary>
     public sealed class FolderItemProgressResult
     {
         public int RequiredFileCount { get; set; }

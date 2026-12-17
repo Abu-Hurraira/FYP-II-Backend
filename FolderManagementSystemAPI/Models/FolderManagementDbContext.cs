@@ -5,8 +5,13 @@ using WebApplication1.Models.TeacherScaffold;
 
 namespace FolderManagementSystemAPI.Models;
 
+/// <summary>
+/// Entity Framework database context: one DbSet per table and the table/column/relationship setup. All
+/// controllers and services read and write the database through this class.
+/// </summary>
 public partial class FolderManagementDbContext : DbContext
 {
+    /// <summary>Creates the context with the connection options configured in Program.cs.</summary>
     public FolderManagementDbContext(DbContextOptions<FolderManagementDbContext> options)
         : base(options)
     {
@@ -130,6 +135,10 @@ public partial class FolderManagementDbContext : DbContext
 
     public virtual DbSet<ProgramCourseContentSubmission> ProgramCourseContentSubmissions { get; set; }
 
+    /// <summary>
+    /// Maps every model to its SQL table: keys, column names, indexes, defaults and foreign-key
+    /// relationships.
+    /// </summary>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<FcarReportInput>(entity =>

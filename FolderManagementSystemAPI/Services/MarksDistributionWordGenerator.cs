@@ -4,15 +4,21 @@ using System.Text;
 
 namespace FolderManagementSystemAPI.Services;
 
+/// <summary>
+/// Builds the Marks Distribution Word document: assessment weights, grading scale and detail tables.
+/// </summary>
 public static class MarksDistributionWordGenerator
 {
+    /// <summary>One assessment instrument and its weight (e.g. Mid - 18).</summary>
     public sealed record InstrumentRow(string Label, string Weight);
 
+    /// <summary>One headed detail table of the document.</summary>
     public sealed record DetailSection(
         string Heading,
         IReadOnlyList<string> Headers,
         IReadOnlyList<IReadOnlyList<string>> Rows);
 
+    /// <summary>Returns the .docx bytes of the marks distribution document.</summary>
     public static byte[] Generate(
         string subtitle,
         IReadOnlyList<InstrumentRow> instruments,
@@ -32,6 +38,7 @@ public static class MarksDistributionWordGenerator
         return stream.ToArray();
     }
 
+    /// <summary>Writes one XML part into the .docx zip package.</summary>
     private static void WriteEntry(ZipArchive zip, string name, string xml)
     {
         var entry = zip.CreateEntry(name, CompressionLevel.Optimal);
@@ -39,6 +46,7 @@ public static class MarksDistributionWordGenerator
         writer.Write(xml);
     }
 
+    /// <summary>Builds the main document XML.</summary>
     private static string BuildDocumentXml(
         string subtitle,
         IReadOnlyList<InstrumentRow> instruments,
@@ -77,6 +85,7 @@ public static class MarksDistributionWordGenerator
         return sb.ToString();
     }
 
+    /// <summary>Table with the instruments and their weights next to the grading scale.</summary>
     private static string BuildInstrumentsAndGradingTable(
         IReadOnlyList<InstrumentRow> instruments,
         IReadOnlyList<string> gradingScaleLines)
@@ -119,6 +128,7 @@ public static class MarksDistributionWordGenerator
         return sb.ToString();
     }
 
+    /// <summary>Simple table with a header row and body rows.</summary>
     private static string BuildSimpleTable(
         IReadOnlyList<string> headers,
         IReadOnlyList<IReadOnlyList<string>> rows)
@@ -152,6 +162,7 @@ public static class MarksDistributionWordGenerator
         return sb.ToString();
     }
 
+    /// <summary>XML that opens a full-width bordered table.</summary>
     private static string StartTable() =>
         """
         <w:tbl>
@@ -168,6 +179,7 @@ public static class MarksDistributionWordGenerator
           </w:tblPr>
         """;
 
+    /// <summary>XML of a grey header cell.</summary>
     private static string HeaderCell(string text, int width) =>
         $"""
         <w:tc>
@@ -186,6 +198,9 @@ public static class MarksDistributionWordGenerator
         </w:tc>
         """;
 
+    /// <summary>
+    /// XML of a cell merged vertically with the cells below (restart) or above (continue).
+    /// </summary>
     private static string MergedLabelCell(string text, int width, bool restart) =>
         $"""
         <w:tc>
@@ -203,6 +218,7 @@ public static class MarksDistributionWordGenerator
         </w:tc>
         """;
 
+    /// <summary>XML of a text cell.</summary>
     private static string TextCell(
         string text,
         int width,
@@ -225,6 +241,7 @@ public static class MarksDistributionWordGenerator
         </w:tc>
         """;
 
+    /// <summary>XML of a cell with a heading and several lines.</summary>
     private static string MultiLineCell(string heading, IReadOnlyList<string> lines, int width)
     {
         var sb = new StringBuilder();
@@ -259,6 +276,7 @@ public static class MarksDistributionWordGenerator
         return sb.ToString();
     }
 
+    /// <summary>XML of one formatted paragraph.</summary>
     private static string Paragraph(
         string text,
         bool bold,
