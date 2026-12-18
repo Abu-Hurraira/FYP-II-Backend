@@ -17,6 +17,7 @@ public class HodUploadAllocationController : ControllerBase
     private readonly TeacherPermissionService _permissionService;
     private readonly ContentSubmissionService _contentSubmissionService;
     private readonly CourseResultService _courseResults;
+    private readonly HodProgramService _hodPrograms;
 
     /// <summary>
     /// Receives the database context and the permission and content submission services.
@@ -25,8 +26,10 @@ public class HodUploadAllocationController : ControllerBase
         FolderManagementDbContext context,
         TeacherPermissionService permissionService,
         ContentSubmissionService contentSubmissionService,
-        CourseResultService courseResults)
+        CourseResultService courseResults,
+        HodProgramService hodPrograms)
     {
+        _hodPrograms = hodPrograms;
         _context = context;
         _permissionService = permissionService;
         _contentSubmissionService = contentSubmissionService;
@@ -175,7 +178,7 @@ public class HodUploadAllocationController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> GetAllocation()
     {
-        var config = await BuildConfigAsync();
+        var config = await BuildConfigAsync(await _hodPrograms.GetCallerProgramFilterAsync(User));
         return Ok(config);
     }
 
@@ -214,7 +217,17 @@ public class HodUploadAllocationController : ControllerBase
             .Select(item => (Item: item, Context: contexts[item.OfferedCourseId]))
             .ToList();
 
-        await PersistSectionAllocationsAsync(resolved.Select(x => x.Item).ToList(), dto.HodUserId);
+        // Other HODs' programs must stay exactly as they are.
+        var ownPrograms = await _hodPrograms.GetCallerProgramFilterAsync(User);
+        if (ownPrograms != null && resolved.Any(x => !ownPrograms.Contains(x.Context.ProgramId)))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                message = "This allocation has sections of a program you are not the HOD of. Refresh the page and try again."
+            });
+        }
+
+        await PersistSectionAllocationsAsync(resolved.Select(x => x.Item).ToList(), dto.HodUserId, ownPrograms);
 
         var permissionGroups = resolved
             .GroupBy(x => (x.Context.ProgramId, x.Context.CourseId, x.Context.TeacherUserId))
@@ -235,21 +248,25 @@ public class HodUploadAllocationController : ControllerBase
 
         await _permissionService.SetPermissionsBatchAsync(permissionGroups, dto.HodUserId);
 
-        var config = await BuildConfigAsync();
+        var config = await BuildConfigAsync(ownPrograms);
         return Ok(config);
     }
 
-    /// <summary>DELETE: clears all allocations.</summary>
+    /// <summary>DELETE: clears the allocations of the HOD's own programs.</summary>
     [HttpDelete]
     public async Task<IActionResult> ClearAllocation()
     {
-        var allocations = await _context.HodUploadAllocations.ToListAsync();
+        var ownPrograms = await _hodPrograms.GetCallerProgramFilterAsync(User);
+        var allocations = await LoadAllocationRowsAsync(ownPrograms);
         if (allocations.Count > 0)
         {
             _context.HodUploadAllocations.RemoveRange(allocations);
         }
 
-        var rows = await _context.TeacherPermissions.ToListAsync();
+        var rows = await _context.TeacherPermissions
+            .Where(p => ownPrograms == null || _context.AcademicProgramCourses.Any(pc =>
+                pc.ProgramCourseId == p.ProgramCourseId && ownPrograms.Contains(pc.ProgramId)))
+            .ToListAsync();
         foreach (var row in rows)
         {
             row.IsAllowed = false;
@@ -427,14 +444,16 @@ public class HodUploadAllocationController : ControllerBase
 
     /// <summary>
     /// Saves allocation rows: removes sections no longer listed, updates existing ones, adds new ones.
+    /// Only touches the given programs (null = all).
     /// </summary>
     private async Task PersistSectionAllocationsAsync(
         List<HodUploadAllocationItemDto> items,
-        int hodUserId)
+        int hodUserId,
+        List<int>? programIds)
     {
         var now = DateTime.UtcNow;
         var incomingIds = items.Select(x => x.OfferedCourseId).ToHashSet();
-        var existing = await _context.HodUploadAllocations.ToListAsync();
+        var existing = await LoadAllocationRowsAsync(programIds);
         var existingById = existing.ToDictionary(x => x.OfferedCourseId);
 
         foreach (var row in existing.Where(x => !incomingIds.Contains(x.OfferedCourseId)))
@@ -480,17 +499,16 @@ public class HodUploadAllocationController : ControllerBase
     }
 
     /// <summary>Builds the allocation page data: all sections with their saved flags.</summary>
-    private async Task<object> BuildConfigAsync()
+    private async Task<object> BuildConfigAsync(List<int>? programIds)
     {
         var offerings = await _context.OfferedCourses
             .AsNoTracking()
             .Include(oc => oc.Section)
                 .ThenInclude(s => s.Session)
+            .Where(oc => programIds == null || programIds.Contains(oc.Section.Session.ProgramId))
             .ToListAsync();
 
-        var savedRows = await _context.HodUploadAllocations
-            .AsNoTracking()
-            .ToListAsync();
+        var savedRows = await LoadAllocationRowsAsync(programIds);
         var savedById = savedRows.ToDictionary(x => x.OfferedCourseId);
         var useSaved = savedRows.Count > 0;
 
@@ -530,6 +548,14 @@ public class HodUploadAllocationController : ControllerBase
             updatedAt
         };
     }
+
+    /// <summary>Saved allocation rows of the given programs (null = all programs).</summary>
+    private Task<List<HodUploadAllocation>> LoadAllocationRowsAsync(List<int>? programIds) =>
+        _context.HodUploadAllocations
+            .Where(a => programIds == null || _context.OfferedCourses.Any(oc =>
+                oc.OfferedCourseId == a.OfferedCourseId
+                && programIds.Contains(oc.Section.Session.ProgramId)))
+            .ToListAsync();
 
     /// <summary>
     /// Reads the request items (from Items, or the older Allocations dictionary format).

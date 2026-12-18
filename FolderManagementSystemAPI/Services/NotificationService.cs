@@ -64,22 +64,23 @@ public class NotificationService
         return notification;
     }
 
-    /// <summary>Sends the same notification to every HOD user.</summary>
-    public async Task NotifyHodUsersAsync(
+    /// <summary>Sends a notification to the HOD of one program (nobody when the program has no HOD).</summary>
+    public async Task NotifyProgramHodAsync(
+        int programId,
         string title,
         string message,
         string type,
         int? relatedId = null)
     {
-        var hodUserIds = await _context.Users
+        var hodUserId = await _context.AcademicPrograms
             .AsNoTracking()
-            .Where(u => u.Role.RoleName == "HOD")
-            .Select(u => u.UserId)
-            .ToListAsync();
+            .Where(p => p.ProgramId == programId)
+            .Select(p => p.HodUserId)
+            .FirstOrDefaultAsync();
 
-        foreach (var hodUserId in hodUserIds)
+        if (hodUserId != null)
         {
-            await CreateAsync(hodUserId, title, message, type, relatedId);
+            await CreateAsync(hodUserId.Value, title, message, type, relatedId);
         }
     }
 }

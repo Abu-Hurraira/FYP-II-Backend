@@ -70,7 +70,7 @@ public class ContentSubmissionController : ControllerBase
                 from pc in _context.AcademicProgramCourses.AsNoTracking()
                 join course in _context.Courses.AsNoTracking() on pc.CourseId equals course.CourseId
                 where pc.ProgramCourseId == programCourseId
-                select new { course.CourseTitle, course.CourseCode }).FirstOrDefaultAsync();
+                select new { course.CourseTitle, course.CourseCode, pc.ProgramId }).FirstOrDefaultAsync();
 
             var courseTitle = courseInfo?.CourseTitle ?? "course";
             var contentTypeName = dto.ContentTypeCode switch
@@ -84,7 +84,8 @@ public class ContentSubmissionController : ControllerBase
                 _ => dto.ContentTypeCode
             };
 
-            await _notificationService.NotifyHodUsersAsync(
+            await _notificationService.NotifyProgramHodAsync(
+                courseInfo?.ProgramId ?? 0,
                 $"{contentTypeName} submitted for review",
                 $"{contentTypeName} for {courseTitle} was submitted and awaits HOD approval.",
                 dto.ContentTypeCode,

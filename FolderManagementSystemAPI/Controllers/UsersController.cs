@@ -246,6 +246,14 @@ namespace FolderManagementSystemAPI.Controllers
             if (emailExists)
                 return BadRequest(new { success = false, message = "Email already exists." });
 
+            // A program must not keep an HOD whose role is no longer HOD
+            if (role.RoleName != HodProgramService.HodRole)
+            {
+                var headedProgram = await GetHeadedProgramLabelAsync(id);
+                if (headedProgram != null)
+                    return BadRequest(new { success = false, message = $"This user is the HOD of {headedProgram}. Their programs must be deleted or moved to another HOD first." });
+            }
+
             // Update fields
             user.FullName = dto.FullName.Trim();
             user.Email = email;
@@ -288,10 +296,24 @@ namespace FolderManagementSystemAPI.Controllers
             if (isTeacherInOfferedCourse || isInGraderAllocation)
                 return BadRequest(new { success = false, message = "This user is already used in offered courses or grader allocations. Delete related records first." });
 
+            var headedProgram = await GetHeadedProgramLabelAsync(id);
+            if (headedProgram != null)
+                return BadRequest(new { success = false, message = $"This user is the HOD of {headedProgram}. Their programs must be deleted or moved to another HOD first." });
+
             _context.Users.Remove(user);
             await _context.SaveChangesAsync();
 
             return Ok(new { success = true, message = "User deleted successfully." });
+        }
+
+        // Codes of the programs this user is HOD of, e.g. "BSCS, BSAI" (null when none)
+        private async Task<string?> GetHeadedProgramLabelAsync(int userId)
+        {
+            var programs = await _context.AcademicPrograms
+                .Where(p => p.HodUserId == userId)
+                .Select(p => p.ProgramCode ?? p.ProgramName)
+                .ToListAsync();
+            return programs.Count == 0 ? null : string.Join(", ", programs);
         }
 
         // POST: api/Users/import-faculty

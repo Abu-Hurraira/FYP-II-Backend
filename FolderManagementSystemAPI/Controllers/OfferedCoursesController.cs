@@ -16,13 +16,16 @@ public class OfferedCoursesController : ControllerBase
 {
     private readonly FolderManagementDbContext _context;
     private readonly TeacherPermissionService _permissionService;
+    private readonly HodProgramService _hodPrograms;
 
     /// <summary>Receives the database context and the services it needs.</summary>
     public OfferedCoursesController(
         FolderManagementDbContext context,
-        TeacherPermissionService permissionService)
+        TeacherPermissionService permissionService,
+        HodProgramService hodPrograms)
     {
         _context = context;
+        _hodPrograms = hodPrograms;
         _permissionService = permissionService;
     }
 
@@ -32,7 +35,17 @@ public class OfferedCoursesController : ControllerBase
     [HttpGet]
     public async Task<ActionResult<IEnumerable<OfferedCourseDto>>> GetOfferedCourses()
     {
+        // An HOD gets their own programs, plus courses they teach in other programs (all sections of
+        // that course, because the teacher pages compare parallel sections).
+        var ownPrograms = await _hodPrograms.GetCallerProgramFilterAsync(User);
+        var hodId = HodProgramService.GetHodCallerId(User);
         var offeredCourses = await _context.OfferedCourses
+            .Where(oc => ownPrograms == null
+                || ownPrograms.Contains(oc.Section.Session.ProgramId)
+                || _context.OfferedCourses.Any(mine =>
+                    mine.TeacherUserId == hodId
+                    && mine.CourseId == oc.CourseId
+                    && mine.Section.Session.ProgramId == oc.Section.Session.ProgramId))
             .Include(oc => oc.Section)
             .Include(oc => oc.Course)
             .Include(oc => oc.TeacherUser)

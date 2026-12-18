@@ -509,13 +509,15 @@ public class CLOsController : ControllerBase
                     OfferedCourseId = offeredCourseId
                 });
 
-            var courseTitle = await (
+            var courseInfo = await (
                 from pc in _context.AcademicProgramCourses.AsNoTracking()
                 join course in _context.Courses.AsNoTracking() on pc.CourseId equals course.CourseId
                 where pc.ProgramCourseId == programCourseId
-                select course.CourseTitle).FirstOrDefaultAsync() ?? "course";
+                select new { course.CourseTitle, pc.ProgramId }).FirstOrDefaultAsync();
+            var courseTitle = courseInfo?.CourseTitle ?? "course";
 
-            await _notificationService.NotifyHodUsersAsync(
+            await _notificationService.NotifyProgramHodAsync(
+                courseInfo?.ProgramId ?? 0,
                 "CLOs submitted for review",
                 $"CLOs for {courseTitle} were submitted and await HOD approval.",
                 ContentSubmissionTypeCodes.Clos,

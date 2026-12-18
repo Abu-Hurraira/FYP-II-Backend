@@ -22,6 +22,10 @@ public partial class AcademicProgram
     [StringLength(30)]
     public string? ProgramCode { get; set; }
 
+    /// <summary>The HOD who created (owns) this program. One HOD may own several programs.</summary>
+    [Column("HODUserID")]
+    public int? HodUserId { get; set; }
+
     [InverseProperty("Program")]
     public virtual ICollection<AcademicSession> AcademicSessions { get; set; } = new List<AcademicSession>();
 

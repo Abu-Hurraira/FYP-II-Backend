@@ -16,6 +16,7 @@ public class HodCloReviewController : ControllerBase
     private readonly FolderManagementDbContext _context;
     private readonly ContentSubmissionService _contentSubmissionService;
     private readonly NotificationService _notificationService;
+    private readonly HodProgramService _hodPrograms;
 
     /// <summary>
     /// Receives the database context and the content submission and notification services.
@@ -23,18 +24,22 @@ public class HodCloReviewController : ControllerBase
     public HodCloReviewController(
         FolderManagementDbContext context,
         ContentSubmissionService contentSubmissionService,
-        NotificationService notificationService)
+        NotificationService notificationService,
+        HodProgramService hodPrograms)
     {
         _context = context;
         _contentSubmissionService = contentSubmissionService;
         _notificationService = notificationService;
+        _hodPrograms = hodPrograms;
     }
 
-    /// <summary>GET pending: CLO submissions waiting for HOD review.</summary>
+    /// <summary>GET pending: CLO submissions waiting for review in the HOD's own programs.</summary>
     [HttpGet("pending")]
     public async Task<IActionResult> GetPending()
     {
         await _contentSubmissionService.EnsureContentTypesAsync();
+
+        var ownPrograms = await _hodPrograms.GetCallerProgramFilterAsync(User);
 
         var pendingSubmissions = await (
             from submission in _context.ProgramCourseContentSubmissions.AsNoTracking()
@@ -50,6 +55,7 @@ public class HodCloReviewController : ControllerBase
                 on submission.SubmittedByUserId equals submitter.UserId
             where submission.SubmissionStatus == SubmissionStatuses.Submitted
                   && type.ContentTypeCode == ContentSubmissionTypeCodes.Clos
+                  && (ownPrograms == null || ownPrograms.Contains(program.ProgramId))
             orderby submission.SubmittedAt descending
             select new
             {

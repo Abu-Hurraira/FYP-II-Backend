@@ -497,11 +497,12 @@ public class AttendanceController : ControllerBase
             return (offeredCourse, null);
         }
 
-        var isPrivileged = await _context.Users
-            .AsNoTracking()
-            .AnyAsync(u =>
-                u.UserId == teacherUserId.Value &&
-                (u.Role.RoleName == "HOD" || u.Role.RoleName == "Admin"));
+        // Admin, or the HOD of the program this section belongs to.
+        var isPrivileged =
+            await _context.Users.AsNoTracking().AnyAsync(u =>
+                u.UserId == teacherUserId.Value && u.Role.RoleName == "Admin")
+            || await _context.Sections.AsNoTracking().AnyAsync(s =>
+                s.SectionId == offeredCourse.SectionId && s.Session.Program.HodUserId == teacherUserId.Value);
 
         if (!isPrivileged)
         {

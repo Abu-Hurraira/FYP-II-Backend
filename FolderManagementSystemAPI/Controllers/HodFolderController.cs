@@ -253,13 +253,14 @@ public class HodFolderController : ControllerBase
             ? "Folder unlocked by HOD for teacher revision."
             : dto.Feedback.Trim();
 
-        await UpdateLatestSubmissionStatusAsync(folder.CourseFolderId, "Unlocked", remarks);
+        // "Needs Revision" is the status the database allows for a folder sent back to the teacher.
+        await UpdateLatestSubmissionStatusAsync(folder.CourseFolderId, "Needs Revision", remarks);
 
         return Ok(new ReviewFolderResultDto
         {
             Message = "Folder unlocked. Teacher can edit and resubmit.",
             FolderStatus = "Generated",
-            SubmissionStatus = "Unlocked",
+            SubmissionStatus = "Needs Revision",
             IsLocked = false
         });
     }

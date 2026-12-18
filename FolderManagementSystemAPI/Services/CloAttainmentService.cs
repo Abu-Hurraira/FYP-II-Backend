@@ -67,7 +67,7 @@ public class CloAttainmentService
     }
 
     /// <summary>
-    /// Checks that the user (the course's teacher, or any HOD) may work on this offered course and returns
+    /// Checks that the user (the course's teacher, or the HOD of its program) may work on this offered course and returns
     /// its scope (course, section, session, program course).
     /// </summary>
     public async Task<(bool Ok, string Message, OfferedCourseScope? Scope)> TryResolveScopeAsync(
@@ -117,12 +117,10 @@ public class CloAttainmentService
 
         if (!canAccess)
         {
-            // HOD can view/calculate attainment for any section in the system.
-            canAccess = await _context.Users
+            // The HOD of this program can view/calculate attainment for any of its sections.
+            canAccess = await _context.AcademicPrograms
                 .AsNoTracking()
-                .AnyAsync(u =>
-                    u.UserId == teacherUserId &&
-                    u.Role.RoleName == "HOD");
+                .AnyAsync(p => p.ProgramId == row.ProgramId && p.HodUserId == teacherUserId);
         }
 
         if (!canAccess)

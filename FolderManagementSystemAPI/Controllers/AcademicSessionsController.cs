@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
+using FolderManagementSystemAPI.Services;
 
 namespace FolderManagementSystemAPI.Controllers
 {
@@ -18,19 +19,23 @@ namespace FolderManagementSystemAPI.Controllers
         };
 
         private readonly FolderManagementDbContext _context;
+        private readonly HodProgramService _hodPrograms;
 
-        /// <summary>Receives the database context.</summary>
-        public AcademicSessionsController(FolderManagementDbContext context)
+        /// <summary>Receives the database context and the service that knows each program's HOD.</summary>
+        public AcademicSessionsController(FolderManagementDbContext context, HodProgramService hodPrograms)
         {
             _context = context;
+            _hodPrograms = hodPrograms;
         }
 
-        /// <summary>GET: all sessions.</summary>
+        /// <summary>GET: all sessions (an HOD gets only those of their own programs).</summary>
         [HttpGet]
         public async Task<IActionResult> GetSessions()
         {
+            var ownPrograms = await _hodPrograms.GetCallerProgramFilterAsync(User);
             var sessions = await _context.AcademicSessions
                 .Include(s => s.Program)
+                .Where(s => ownPrograms == null || ownPrograms.Contains(s.ProgramId))
                 .Select(s => new
                 {
                     s.SessionId,

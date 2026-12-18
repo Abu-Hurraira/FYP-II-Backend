@@ -13,11 +13,16 @@ namespace FolderManagementSystemAPI.Controllers
     {
         private readonly FolderManagementDbContext _context;
         private readonly IWebHostEnvironment _environment;
+        private readonly HodProgramService _hodPrograms;
 
-        // Constructor: Inject DB context and hosting environment (for file uploads)
-        public SectionsController(FolderManagementDbContext context, IWebHostEnvironment environment)
+        // Constructor: Inject DB context, hosting environment (for file uploads) and the program-HOD service
+        public SectionsController(
+            FolderManagementDbContext context,
+            IWebHostEnvironment environment,
+            HodProgramService hodPrograms)
         {
             _context = context;
+            _hodPrograms = hodPrograms;
             _environment = environment;
         }
 
@@ -26,7 +31,10 @@ namespace FolderManagementSystemAPI.Controllers
         [HttpGet]
         public async Task<IActionResult> GetSections([FromQuery] int? programId = null)
         {
+            // An HOD gets only the sections of their own programs
+            var ownPrograms = await _hodPrograms.GetCallerProgramFilterAsync(User);
             var sections = await _context.Sections
+                .Where(s => ownPrograms == null || ownPrograms.Contains(s.Session.ProgramId))
                 // Load related session and program data
                 .Include(s => s.Session)
                     .ThenInclude(session => session.Program)

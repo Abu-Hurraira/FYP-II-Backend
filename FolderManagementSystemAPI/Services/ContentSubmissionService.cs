@@ -260,6 +260,8 @@ public class ContentSubmissionService
             join submitter in _context.Users on submission.SubmittedByUserId equals submitter.UserId
             where submission.SubmissionStatus == SubmissionStatuses.Submitted
                   && type.ContentTypeCode != ContentSubmissionTypeCodes.CourseFolder
+                  // Each HOD only reviews the programs they head.
+                  && program.HodUserId == hodUserId
             orderby submission.SubmittedAt descending
             select new
             {

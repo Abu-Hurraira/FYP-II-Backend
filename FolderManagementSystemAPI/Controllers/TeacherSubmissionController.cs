@@ -1226,11 +1226,13 @@ public class TeacherSubmissionController : ControllerBase
                     Teacher = x.TeacherUser.FullName,
                     x.Course.CourseTitle,
                     x.Section.SectionName,
-                    ProgramCode = x.Section.Session.Program.ProgramCode
+                    ProgramCode = x.Section.Session.Program.ProgramCode,
+                    x.Section.Session.ProgramId
                 })
                 .FirstOrDefaultAsync();
 
-            await _notificationService.NotifyHodUsersAsync(
+            await _notificationService.NotifyProgramHodAsync(
+                info?.ProgramId ?? 0,
                 "Course folder submitted for review",
                 $"{info?.Teacher} submitted the {info?.CourseTitle} {info?.SectionName} ({info?.ProgramCode}) course folder. It awaits HOD approval in Submitted Folders.",
                 "CourseFolderSubmitted",

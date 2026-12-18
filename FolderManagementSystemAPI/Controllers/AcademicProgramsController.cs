@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using FolderManagementSystemAPI.DTOs;
 using FolderManagementSystemAPI.Models;
+using FolderManagementSystemAPI.Services;
 
 namespace FolderManagementSystemAPI.Controllers
 {
@@ -12,25 +13,34 @@ namespace FolderManagementSystemAPI.Controllers
     public class AcademicProgramsController : ControllerBase
     {
         private readonly FolderManagementDbContext _context;
+        private readonly HodProgramService _hodPrograms;
 
-        /// <summary>Receives the database context.</summary>
-        public AcademicProgramsController(FolderManagementDbContext context)
+        /// <summary>Receives the database context and the service that knows each program's HOD.</summary>
+        public AcademicProgramsController(FolderManagementDbContext context, HodProgramService hodPrograms)
         {
             _context = context;
+            _hodPrograms = hodPrograms;
         }
 
         // =========================================
-        // GET: All Academic Programs
+        // GET: All Academic Programs (an HOD gets only the programs they head)
         // =========================================
         [HttpGet]
         public async Task<IActionResult> GetPrograms()
         {
+            var ownPrograms = await _hodPrograms.GetCallerProgramFilterAsync(User);
             var programs = await _context.AcademicPrograms
+                .Where(p => ownPrograms == null || ownPrograms.Contains(p.ProgramId))
                 .Select(p => new
                 {
                     p.ProgramId,
                     p.ProgramName,
-                    p.ProgramCode
+                    p.ProgramCode,
+                    p.HodUserId,
+                    HodName = _context.Users
+                        .Where(u => u.UserId == p.HodUserId)
+                        .Select(u => u.FullName)
+                        .FirstOrDefault()
                 })
                 .OrderBy(p => p.ProgramName)
                 .ToListAsync();
@@ -72,7 +82,9 @@ namespace FolderManagementSystemAPI.Controllers
         [HttpGet("dropdown")]
         public async Task<IActionResult> GetProgramsDropdown()
         {
+            var ownPrograms = await _hodPrograms.GetCallerProgramFilterAsync(User);
             var programs = await _context.AcademicPrograms
+                .Where(p => ownPrograms == null || ownPrograms.Contains(p.ProgramId))
                 .Select(p => new
                 {
                     label = p.ProgramName,
@@ -140,7 +152,9 @@ namespace FolderManagementSystemAPI.Controllers
             var program = new AcademicProgram
             {
                 ProgramName = programName,
-                ProgramCode = programCode
+                ProgramCode = programCode,
+                // The HOD who creates a program owns it: only they see and manage it.
+                HodUserId = HodProgramService.GetHodCallerId(User)
             };
 
             _context.AcademicPrograms.Add(program);

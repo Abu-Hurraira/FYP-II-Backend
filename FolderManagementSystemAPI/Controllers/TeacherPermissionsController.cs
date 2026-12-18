@@ -15,14 +15,17 @@ public class TeacherPermissionsController : ControllerBase
 {
     private readonly FolderManagementDbContext _context;
     private readonly TeacherPermissionService _permissionService;
+    private readonly HodProgramService _hodPrograms;
 
     /// <summary>Receives the database context and the teacher permission service.</summary>
     public TeacherPermissionsController(
         FolderManagementDbContext context,
-        TeacherPermissionService permissionService)
+        TeacherPermissionService permissionService,
+        HodProgramService hodPrograms)
     {
         _context = context;
         _permissionService = permissionService;
+        _hodPrograms = hodPrograms;
     }
 
     /// <summary>
@@ -40,7 +43,8 @@ public class TeacherPermissionsController : ControllerBase
         }
 
         var groups = await _permissionService.GetPermissionGroupsForCourseAsync(courseId);
-        return Ok(groups);
+        var ownPrograms = await _hodPrograms.GetCallerProgramFilterAsync(User);
+        return Ok(groups.Where(g => ownPrograms == null || ownPrograms.Contains(g.ProgramId)).ToList());
     }
 
     /// <summary>

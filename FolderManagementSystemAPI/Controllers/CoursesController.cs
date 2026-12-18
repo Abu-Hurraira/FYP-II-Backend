@@ -16,12 +16,15 @@ namespace FolderManagementSystemAPI.Controllers
     {
         private readonly FolderManagementDbContext _context;
         private readonly CourseCatalogVersionService _catalogVersionService;
+        private readonly HodProgramService _hodPrograms;
 
         /// <summary>Receives the database context and the services it needs.</summary>
         public CoursesController(
             FolderManagementDbContext context,
-            CourseCatalogVersionService catalogVersionService)
+            CourseCatalogVersionService catalogVersionService,
+            HodProgramService hodPrograms)
         {
+            _hodPrograms = hodPrograms;
             _context = context;
             _catalogVersionService = catalogVersionService;
         }
@@ -237,6 +240,17 @@ namespace FolderManagementSystemAPI.Controllers
                 });
             }
 
+            // Saving the form without changes is always fine
+            var isChanged = course.CourseTitle != courseTitle
+                || course.CourseCode != courseCode
+                || course.ClassCreditHours != dto.ClassCreditHours
+                || course.LabCreditHours != dto.LabCreditHours;
+            if (isChanged)
+            {
+                var denied = await DenySharedCourseChangeAsync(id);
+                if (denied != null) return denied;
+            }
+
             // Update fields
             course.CourseTitle = courseTitle;
             course.CourseCode = courseCode;
@@ -267,6 +281,9 @@ namespace FolderManagementSystemAPI.Controllers
                     message = "Course not found."
                 });
             }
+
+            var denied = await DenySharedCourseChangeAsync(id);
+            if (denied != null) return denied;
 
             var courseLabel = $"{course.CourseCode} — {course.CourseTitle}";
 
@@ -332,6 +349,35 @@ namespace FolderManagementSystemAPI.Controllers
                 success = true,
                 message = "Course removed from the database successfully."
             });
+        }
+
+        // Courses are shared by all programs. An HOD may change a course only when no other HOD's program
+        // uses it; the Admin may change any course. Returns an error result, or null when allowed.
+        private async Task<IActionResult?> DenySharedCourseChangeAsync(int courseId)
+        {
+            if (HodProgramService.GetRole(User).Equals("Admin", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            var hodUserId = HodProgramService.GetHodCallerId(User);
+            if (hodUserId == null)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    success = false,
+                    message = "Only an HOD or the Admin can change courses."
+                });
+            }
+
+            var otherPrograms = await _hodPrograms.GetOtherHodProgramsUsingCourseAsync(hodUserId.Value, courseId);
+            return otherPrograms == null
+                ? null
+                : StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    success = false,
+                    message = $"This course is also used in {otherPrograms}, so changing it would change those programs too. Add a new course with its own code for your program instead."
+                });
         }
 
         // POST: api/Courses/import
@@ -475,17 +521,27 @@ namespace FolderManagementSystemAPI.Controllers
                             (classCreditHours.HasValue && existingByCode.ClassCreditHours != classCreditHours) ||
                             (labCreditHours.HasValue && existingByCode.LabCreditHours != labCreditHours);
 
+                        // A course other HODs also use is linked as it is; the file must not change it for them.
+                        var keepAsIs = (titleChanged || creditsChanged)
+                            && await DenySharedCourseChangeAsync(existingByCode.CourseId) != null;
+                        if (keepAsIs)
+                        {
+                            titleChanged = false;
+                            creditsChanged = false;
+                            errors.Add($"Row {excelRowNumber}: {existingByCode.CourseCode} was added, but its title/credit hours were not changed because other programs use it too.");
+                        }
+
                         if (titleChanged)
                         {
                             existingByCode.CourseTitle = courseTitle.Trim();
                         }
 
-                        if (classCreditHours.HasValue)
+                        if (!keepAsIs && classCreditHours.HasValue)
                         {
                             existingByCode.ClassCreditHours = classCreditHours;
                         }
 
-                        if (labCreditHours.HasValue)
+                        if (!keepAsIs && labCreditHours.HasValue)
                         {
                             existingByCode.LabCreditHours = labCreditHours;
                         }

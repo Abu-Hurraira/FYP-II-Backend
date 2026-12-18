@@ -26,6 +26,7 @@ if (string.IsNullOrWhiteSpace(jwtOptions.Key) || jwtOptions.Key.Length < 32)
 
 builder.Services.AddSingleton<JwtTokenService>();
 builder.Services.AddScoped<EnforceCallerUserIdFilter>();
+builder.Services.AddScoped<HodProgramScopeFilter>();
 
 builder.Services.AddControllers(options =>
 {
@@ -35,6 +36,8 @@ builder.Services.AddControllers(options =>
     options.Filters.Add(new AuthorizeFilter(policy));
     options.Filters.Add<EnforceCallerUserIdFilter>();
     options.Filters.Add<StudentScopeFilter>();
+    // An HOD may only work in programs they head (or courses they teach).
+    options.Filters.Add<HodProgramScopeFilter>();
 });
 
 builder.Services.AddEndpointsApiExplorer();
@@ -74,6 +77,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 builder.Services.AddAuthorization();
 
 builder.Services.AddScoped<GraderAccessService>();
+builder.Services.AddScoped<HodProgramService>();
 builder.Services.AddScoped<TeacherPermissionService>();
 builder.Services.AddScoped<HodCoursesDashboardService>();
 builder.Services.AddScoped<SessionScopeService>();

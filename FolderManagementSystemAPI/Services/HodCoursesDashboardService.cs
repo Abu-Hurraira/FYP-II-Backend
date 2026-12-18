@@ -30,9 +30,9 @@ public class HodCoursesDashboardService
     }
 
     /// <summary>Full dashboard: every course block with permissions and section progress.</summary>
-    public async Task<HodCoursesDashboardDto> BuildAsync()
+    public async Task<HodCoursesDashboardDto> BuildAsync(List<int> programIds)
     {
-        var offeredCourses = await LoadActiveOfferingsAsync();
+        var offeredCourses = await LoadActiveOfferingsAsync(programIds);
         if (offeredCourses.Count == 0)
         {
             return new HodCoursesDashboardDto();
@@ -47,9 +47,9 @@ public class HodCoursesDashboardService
     /// <summary>
     /// Fast first paint: course headers + counts + name lists only (no permissions / sync metrics).
     /// </summary>
-    public async Task<HodCoursesDashboardDto> BuildSummaryAsync()
+    public async Task<HodCoursesDashboardDto> BuildSummaryAsync(List<int> programIds)
     {
-        var offeredCourses = await LoadActiveOfferingsAsync();
+        var offeredCourses = await LoadActiveOfferingsAsync(programIds);
         if (offeredCourses.Count == 0)
         {
             return new HodCoursesDashboardDto();
@@ -64,9 +64,9 @@ public class HodCoursesDashboardService
     /// <summary>
     /// Full permissions + section progress for one course (loaded when HOD expands a row).
     /// </summary>
-    public async Task<HodCourseDashboardBlockDto?> BuildCourseDetailAsync(int courseId)
+    public async Task<HodCourseDashboardBlockDto?> BuildCourseDetailAsync(int courseId, List<int> programIds)
     {
-        var offeredCourses = await LoadActiveOfferingsAsync(courseId);
+        var offeredCourses = await LoadActiveOfferingsAsync(programIds, courseId);
         if (offeredCourses.Count == 0)
         {
             return null;
@@ -77,9 +77,9 @@ public class HodCoursesDashboardService
     }
 
     /// <summary>
-    /// Loads offered courses (optionally of one course) with course, section, session and teacher.
+    /// Loads the offered courses of the given programs (optionally of one course) with course, section, session and teacher.
     /// </summary>
-    private async Task<List<OfferedCourse>> LoadActiveOfferingsAsync(int? courseId = null)
+    private async Task<List<OfferedCourse>> LoadActiveOfferingsAsync(List<int> programIds, int? courseId = null)
     {
         var query = _context.OfferedCourses
             .AsNoTracking()
@@ -88,7 +88,7 @@ public class HodCoursesDashboardService
                 .ThenInclude(s => s.Session)
                     .ThenInclude(sess => sess.Program)
             .Include(oc => oc.TeacherUser)
-            .AsQueryable();
+            .Where(oc => programIds.Contains(oc.Section.Session.ProgramId));
 
         if (courseId.HasValue)
         {

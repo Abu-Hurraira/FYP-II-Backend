@@ -18,14 +18,17 @@ public class HodDashboardController : ControllerBase
     private readonly FolderManagementDbContext _context;
     private readonly TeacherPermissionService _permissionService;
     private readonly HodCoursesDashboardService _dashboardService;
+    private readonly HodProgramService _hodPrograms;
     private readonly string _connectionString;
 
     /// <summary>Receives the database context and the permission and dashboard services.</summary>
     public HodDashboardController(
         FolderManagementDbContext context,
         TeacherPermissionService permissionService,
-        HodCoursesDashboardService dashboardService)
+        HodCoursesDashboardService dashboardService,
+        HodProgramService hodPrograms)
     {
+        _hodPrograms = hodPrograms;
         _context = context;
         _permissionService = permissionService;
         _dashboardService = dashboardService;
@@ -78,6 +81,10 @@ public class HodDashboardController : ControllerBase
             ProgramName = oc.Section.Session.Program.ProgramName ?? string.Empty,
             ProgramCode = oc.Section.Session.Program.ProgramCode ?? string.Empty
         });
+
+        // Only the programs this HOD heads.
+        var ownPrograms = await _hodPrograms.GetHeadedProgramIdsAsync(effectiveHodUserId ?? 0);
+        query = query.Where(oc => ownPrograms.Contains(oc.ProgramId));
 
         if (programId is > 0)
         {
@@ -195,7 +202,9 @@ public class HodDashboardController : ControllerBase
             return NotFound(new { message = "HOD user not found." });
         }
 
+        var ownPrograms = await _hodPrograms.GetHeadedProgramIdsAsync(hodUserId);
         var summaries = await _context.OfferedCourses
+            .Where(oc => ownPrograms.Contains(oc.Section.Session.ProgramId))
             .Include(oc => oc.Course)
             .GroupBy(oc => new
             {
@@ -232,7 +241,7 @@ public class HodDashboardController : ControllerBase
         }
 
         // Summary only — permissions/sections load per course on expand.
-        var dashboard = await _dashboardService.BuildSummaryAsync();
+        var dashboard = await _dashboardService.BuildSummaryAsync(await _hodPrograms.GetHeadedProgramIdsAsync(hodUserId));
         return Ok(dashboard);
     }
 
@@ -247,7 +256,8 @@ public class HodDashboardController : ControllerBase
             return NotFound(new { message = "HOD user not found." });
         }
 
-        var detail = await _dashboardService.BuildCourseDetailAsync(courseId);
+        var detail = await _dashboardService.BuildCourseDetailAsync(
+            courseId, await _hodPrograms.GetHeadedProgramIdsAsync(hodUserId));
         if (detail == null)
         {
             return NotFound(new { message = "Course not found in the current offered-courses dashboard." });
@@ -274,13 +284,14 @@ public class HodDashboardController : ControllerBase
             return NotFound(new { message = "Course not found." });
         }
 
+        var ownPrograms = await _hodPrograms.GetHeadedProgramIdsAsync(hodUserId);
         var offeredCourses = await _context.OfferedCourses
             .Include(oc => oc.Course)
             .Include(oc => oc.Section)
                 .ThenInclude(s => s.Session)
                     .ThenInclude(sess => sess.Program)
             .Include(oc => oc.TeacherUser)
-            .Where(oc => oc.CourseId == courseId)
+            .Where(oc => oc.CourseId == courseId && ownPrograms.Contains(oc.Section.Session.ProgramId))
             .OrderBy(oc => oc.Section.SectionName)
             .ThenBy(oc => oc.TeacherUser.FullName)
             .ToListAsync();
@@ -315,10 +326,12 @@ public class HodDashboardController : ControllerBase
             return NotFound(new { message = "HOD user not found." });
         }
 
+        var ownPrograms = await _hodPrograms.GetHeadedProgramIdsAsync(hodUserId);
         var submittedQuery =
             from oc in _context.OfferedCourses.AsNoTracking()
             join cf in _context.CourseFolders.AsNoTracking() on oc.OfferedCourseId equals cf.OfferedCourseId
-            where cf.FolderStatus == "Submitted" || cf.FolderStatus == "Approved"
+            where (cf.FolderStatus == "Submitted" || cf.FolderStatus == "Approved")
+                  && ownPrograms.Contains(oc.Section.Session.ProgramId)
             select new
             {
                 oc.OfferedCourseId,
