@@ -135,6 +135,9 @@ public partial class FolderManagementDbContext : DbContext
 
     public virtual DbSet<ProgramCourseContentSubmission> ProgramCourseContentSubmissions { get; set; }
 
+    // QUESTION-POOL (switched off). TO SWITCH ON: remove the // from the next line.
+    // public virtual DbSet<ExamQuestionProposal> ExamQuestionProposals { get; set; }
+
     /// <summary>
     /// Maps every model to its SQL table: keys, column names, indexes, defaults and foreign-key
     /// relationships.

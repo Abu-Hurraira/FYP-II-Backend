@@ -94,6 +94,8 @@ builder.Services.AddScoped<CourseResultService>();
 builder.Services.AddScoped<FcarReportService>();
 builder.Services.AddScoped<CourseCatalogVersionService>();
 builder.Services.AddScoped<OutcomeCatalogVersionService>();
+// QUESTION-POOL (switched off). TO SWITCH ON: remove the // from the next line.
+// builder.Services.AddScoped<QuestionPoolService>();
 
 builder.Services.AddCors(options =>
 {
